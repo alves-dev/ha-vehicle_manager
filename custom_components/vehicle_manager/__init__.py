@@ -34,7 +34,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data['vehicle_manager_coordinator']=coordinator
     async def update_mileage(call):
         try:
-            await hass.async_add_executor_job(repo.add_mileage, call.data['vehicle_id'], call.data['mileage'], call.data.get('recorded_at'))
+            await hass.async_add_executor_job(repo.add_mileage, call.data['vehicle_id'], call.data['mileage'])
         except ValueError as err:
             from homeassistant.exceptions import HomeAssistantError
             raise HomeAssistantError(str(err)) from err

@@ -12,6 +12,12 @@ SPEC.loader.exec_module(MODELS)
 
 
 class DomainTests(unittest.TestCase):
+    def test_vehicle_id_parser_supports_metric_unique_id_suffixes(self):
+        self.assertEqual(MODELS.vehicle_id_from_unique_id("vehicle_42_city_efficiency_km_l"), 42)
+        self.assertEqual(MODELS.vehicle_id_from_unique_id("vehicle_7_maintenance"), 7)
+        self.assertIsNone(MODELS.vehicle_id_from_unique_id("maintenance_7"))
+        self.assertIsNone(MODELS.vehicle_id_from_unique_id("vehicle_x_mileage"))
+
     def test_mileage_only_maintenance_progress(self):
         item = {"interval_mileage": 10000, "last_completed_mileage": 5000}
         self.assertEqual(MODELS.maintenance_progress(item, 7500), (25.0, False))
@@ -73,3 +79,14 @@ class DomainTests(unittest.TestCase):
         self.assertEqual(result["analysis_date"], "2025-07-15T00:00:00+00:00")
         self.assertEqual(result["analysis_start_date"], "2025-01-15")
         self.assertEqual(result["status"], "Insufficient odometer history")
+
+    def test_mileage_average_flags_a_regression_inside_the_analysis_window(self):
+        as_of = datetime.fromisoformat("2025-07-15T00:00:00+00:00")
+        readings = [
+            {"recorded_at": "2025-06-20T00:00:00+00:00", "mileage": 109},
+            {"recorded_at": "2025-07-01T00:00:00+00:00", "mileage": 100},
+            {"recorded_at": "2025-07-15T00:00:00+00:00", "mileage": 111},
+        ]
+        result = MODELS.mileage_averages(readings, as_of)["daily"]
+        self.assertIsNone(result["value"])
+        self.assertEqual(result["status"], "Inconsistent odometer history")

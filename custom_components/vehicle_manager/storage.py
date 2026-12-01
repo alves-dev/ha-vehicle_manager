@@ -49,18 +49,12 @@ class Repository:
                         baseline = datetime.fromisoformat(row['created_at']).date()
                         next_due_at = (baseline + timedelta(days=row['interval_days'])).isoformat()
                     if row['interval_mileage'] and next_due_mileage is None and row['last_completed_mileage'] is None:
-                        current = db.execute(
-                            "SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",
-                            (row['vehicle_id'],),
-                        ).fetchone()
+                        current = self._latest_mileage_from_db(db, row['vehicle_id'])
                         if current:
                             next_due_mileage = current['mileage'] + row['interval_mileage']
                     item['next_due_at'] = next_due_at
                     item['next_due_mileage'] = next_due_mileage
-                    current = db.execute(
-                        "SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",
-                        (row['vehicle_id'],),
-                    ).fetchone()
+                    current = self._latest_mileage_from_db(db, row['vehicle_id'])
                     percentage, required = maintenance_progress(item, current['mileage'] if current else None)
                     db.execute(
                         "UPDATE maintenance SET next_due_at=?,next_due_mileage=?,percentage=?,required=? WHERE id=?",
@@ -74,6 +68,24 @@ class Repository:
         db.execute("PRAGMA foreign_keys=ON")
         return db
 
+    @staticmethod
+    def _recorded_at_key(value):
+        recorded = datetime.fromisoformat(value)
+        if recorded.tzinfo is None:
+            recorded = recorded.replace(tzinfo=timezone.utc)
+        return recorded.astimezone(timezone.utc)
+
+    @classmethod
+    def _latest_mileage_from_db(cls, db, vehicle_id):
+        readings = db.execute(
+            "SELECT * FROM vehicle_mileage WHERE vehicle_id=?", (vehicle_id,)
+        ).fetchall()
+        return max(
+            readings,
+            key=lambda reading: (cls._recorded_at_key(reading['recorded_at']), reading['id']),
+            default=None,
+        )
+
     def all(self, sql, params=()):
         with self.connect() as db: return [dict(x) for x in db.execute(sql, params).fetchall()]
     def one(self, sql, params=()):
@@ -81,11 +93,23 @@ class Repository:
     def vehicles(self):
         result = self.all("SELECT * FROM vehicles ORDER BY brand, model, id")
         for vehicle in result:
-            latest = self.one("SELECT mileage, recorded_at, (SELECT COUNT(*) FROM vehicle_mileage WHERE vehicle_id=?) reading_count FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1", (vehicle['id'], vehicle['id']))
-            vehicle.update(current_mileage=latest['mileage'] if latest else None, last_recorded_at=latest['recorded_at'] if latest else None, reading_count=latest['reading_count'] if latest else 0)
+            latest = self.mileage(vehicle['id'])
+            count = self.one("SELECT COUNT(*) reading_count FROM vehicle_mileage WHERE vehicle_id=?", (vehicle['id'],))['reading_count']
+            vehicle.update(current_mileage=latest['mileage'] if latest else None, last_recorded_at=latest['recorded_at'] if latest else None, reading_count=count)
         return result
     def mileage(self, vehicle_id):
-        return self.one("SELECT * FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1", (vehicle_id,))
+        with self.connect() as db:
+            row = self._latest_mileage_from_db(db, vehicle_id)
+            return dict(row) if row else None
+    def mileage_readings(self, vehicle_id):
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM vehicles WHERE id=?", (vehicle_id,)).fetchone():
+                raise ValueError("Vehicle not found.")
+            rows = [dict(row) for row in db.execute(
+                "SELECT * FROM vehicle_mileage WHERE vehicle_id=?", (vehicle_id,)
+            ).fetchall()]
+        rows.sort(key=lambda row: (self._recorded_at_key(row['recorded_at']), row['id']), reverse=True)
+        return rows
     def mileage_history(self):
         history = {}
         for row in self.all("SELECT vehicle_id,mileage,recorded_at FROM vehicle_mileage ORDER BY vehicle_id,recorded_at,id"):
@@ -108,24 +132,60 @@ class Repository:
             if not row: raise ValueError("Vehicle not found.")
             if confirm != f"{row['brand']} {row['model']}": raise ValueError("Vehicle confirmation does not match.")
             db.execute("DELETE FROM vehicles WHERE id=?",(vid,))
-    def add_mileage(self, vid, mileage, recorded_at=None):
+    def add_mileage(self, vid, mileage):
         if isinstance(mileage, bool) or isinstance(mileage, float) and not mileage.is_integer():
             raise ValueError("Mileage must be a non-negative integer.")
         try: mileage=int(mileage)
         except (ValueError,TypeError) as err: raise ValueError("Mileage must be a non-negative integer.") from err
         if mileage<0: raise ValueError("Mileage must be a non-negative integer.")
-        from .models import parse_datetime
-        recorded=parse_datetime(recorded_at) if recorded_at else datetime.now(timezone.utc)
-        current=self.mileage(vid)
+        recorded=datetime.now(timezone.utc)
+        requested_time=self._recorded_at_key(recorded.isoformat())
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
+            current=self._latest_mileage_from_db(db,vid)
+            if current and requested_time < self._recorded_at_key(current['recorded_at']):
+                raise ValueError("Mileage readings must be recorded in chronological order; backdated readings are not allowed.")
             if current and mileage<current['mileage']: raise ValueError(f"Mileage cannot be lower than the current reading ({current['mileage']} km).")
             db.execute("INSERT INTO vehicle_mileage(vehicle_id,mileage,recorded_at,created_at) VALUES(?,?,?,?)",(vid,mileage,recorded.isoformat(),now()))
             self.recalculate(db,vid)
         return mileage
+    def delete_latest_mileage(self, vid):
+        """Delete the newest odometer record and recalculate dependent state."""
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM vehicles WHERE id=?", (vid,)).fetchone():
+                raise ValueError("Vehicle not found.")
+            latest = self._latest_mileage_from_db(db, vid)
+            if not latest:
+                raise ValueError("This vehicle has no mileage readings.")
+            deleted = dict(latest)
+            db.execute("DELETE FROM vehicle_mileage WHERE id=?", (latest['id'],))
+            previous = self._latest_mileage_from_db(db, vid)
+            for row in db.execute("SELECT * FROM maintenance WHERE vehicle_id=?", (vid,)).fetchall():
+                item = dict(row)
+                interval = item['interval_mileage']
+                previous_mileage = previous['mileage'] if previous else None
+                if interval and item['last_completed_mileage'] == deleted['mileage']:
+                    next_due = previous_mileage + interval if previous_mileage is not None else None
+                    db.execute(
+                        "UPDATE maintenance SET last_completed_mileage=?,next_due_mileage=? WHERE id=?",
+                        (previous_mileage, next_due, item['id']),
+                    )
+                elif (
+                    interval
+                    and item['last_completed_at'] is None
+                    and item['next_due_mileage'] is not None
+                    and item['next_due_mileage'] - interval == deleted['mileage']
+                ):
+                    next_due = previous_mileage + interval if previous_mileage is not None else None
+                    db.execute(
+                        "UPDATE maintenance SET next_due_mileage=? WHERE id=?",
+                        (next_due, item['id']),
+                    )
+            self.recalculate(db, vid)
+        return deleted
     def recalculate(self, db, vid):
         from .models import maintenance_progress
-        latest=db.execute("SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",(vid,)).fetchone()
+        latest=self._latest_mileage_from_db(db,vid)
         for row in db.execute("SELECT * FROM maintenance WHERE vehicle_id=?",(vid,)).fetchall():
             item=dict(row)
             if item['interval_mileage'] and item['next_due_mileage'] is None and item['last_completed_mileage'] is None and latest:
@@ -142,7 +202,7 @@ class Repository:
         with self.connect() as db:
             vehicle=db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone()
             if not vehicle: raise ValueError("Vehicle not found.")
-            current=db.execute("SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",(vid,)).fetchone()
+            current=self._latest_mileage_from_db(db,vid)
             if mid:
                 old=db.execute("SELECT * FROM maintenance WHERE id=? AND vehicle_id=?",(mid,vid)).fetchone()
                 if not old: raise ValueError("Maintenance record not found.")
@@ -171,7 +231,7 @@ class Repository:
         with self.connect() as db:
             row=db.execute("SELECT * FROM maintenance WHERE id=?",(mid,)).fetchone()
             if not row: raise ValueError("Maintenance record not found.")
-            mileage=db.execute("SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",(row['vehicle_id'],)).fetchone(); stamp=now()
+            mileage=self._latest_mileage_from_db(db,row['vehicle_id']); stamp=now()
             date_due=(datetime.now().date()).isoformat() if row['interval_days'] else None
             from datetime import timedelta
             if date_due: date_due=(datetime.now().date()+timedelta(days=row['interval_days'])).isoformat()

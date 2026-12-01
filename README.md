@@ -13,7 +13,7 @@ Integração local para manter veículos, quilometragem, manutenções, custos e
 
 ## Recursos
 
-- Painel no menu lateral para veículos, manutenções, custos e tags.
+- Painel no menu lateral para veículos, quilometragem, manutenções, custos e tags.
 - Sensor de quilometragem e sensor binário de manutenção para cada veículo.
 - Serviço `vehicle_manager.update_mileage` para registrar leituras e automações.
 - Cadastro de vários veículos, código FIPE manual, custos em BRL e tags múltiplas.
@@ -36,10 +36,9 @@ action: vehicle_manager.update_mileage
 data:
   vehicle_id: 1
   mileage: 120000
-  recorded_at: "2026-11-30T10:30:00-03:00"
 ```
 
-Sem `recorded_at`, a integração usa a hora atual. Leituras abaixo da atual são rejeitadas. Use as entidades `sensor.*_quilometragem` e `binary_sensor.*_manutencao` nos dashboards nativos.
+O horário do registro é definido pela integração no momento da chamada. Leituras abaixo da atual são rejeitadas. A aba **Mileage** lista os registros e permite excluir somente o mais recente para corrigir um erro. Use as entidades `sensor.*_mileage` e `binary_sensor.*_maintenance` nos dashboards nativos.
 
 ## Documentação técnica
 

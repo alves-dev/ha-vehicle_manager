@@ -13,3 +13,5 @@ All user-relevant changes are documented in this file.
 - Simplified vehicle cards to edit/delete actions and replaced per-field edit dialogs with an inline form.
 - Maintenance schedules now start from the creation date and current odometer, existing incomplete schedules are backfilled, and maintenance editing uses an inline card form.
 - Maintenance interval errors are validated in the form, and stale success notices are cleared after failed saves.
+- Backdated odometer readings are rejected using UTC timestamp ordering, and deleted vehicles' extended sensor IDs are cleaned from the HA registry.
+- Mileage averages report inconsistent historical odometer sequences instead of publishing misleading values.

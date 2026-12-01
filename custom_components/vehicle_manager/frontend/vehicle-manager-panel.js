@@ -5,6 +5,8 @@ class VehicleManagerPanel extends HTMLElement {
     super();
     this.tab = "vehicles";
     this.vehicles = [];
+    this.mileageReadings = [];
+    this.selectedMileageVehicleId = null;
     this.maintenance = [];
     this.tags = [];
     this.expenses = {items: [], pages: 1};
@@ -67,6 +69,12 @@ class VehicleManagerPanel extends HTMLElement {
       [this.vehicles, this.maintenance, this.tags] = await Promise.all(
         ["vehicles","maintenance","tags"].map(async (resource) => (await this.api(resource)).items),
       );
+      if (!this.vehicles.some((vehicle) => vehicle.id === this.selectedMileageVehicleId)) {
+        this.selectedMileageVehicleId = this.vehicles[0]?.id ?? null;
+      }
+      this.mileageReadings = this.selectedMileageVehicleId
+        ? (await this.api("mileage", null, `?vehicle_id=${this.selectedMileageVehicleId}`)).items
+        : [];
       this.years = [...new Set([this.year, ...(await this.api("years")).items])].sort((a,b)=>b-a);
       const filters = new URLSearchParams({year:this.year,page:this.page});
       if (this.tagFilter) filters.set("tag_id",this.tagFilter);
@@ -122,6 +130,19 @@ class VehicleManagerPanel extends HTMLElement {
       <p>City: ${v.city_efficiency_km_l == null ? "—" : `${v.city_efficiency_km_l} km/L`} · Highway: ${v.highway_efficiency_km_l == null ? "—" : `${v.highway_efficiency_km_l} km/L`}</p>
       <div class="actions"><button class="secondary" data-action="edit-vehicle" data-id="${v.id}">Edit</button>
       <button class="danger" data-action="delete-vehicle" data-id="${v.id}">Delete</button></div>`}</article>`).join("")}</div>`;
+  }
+
+  mileageView() {
+    if (!this.vehicles.length) return `<article><h3>Odometer history</h3><p>Add a vehicle to record mileage.</p></article>`;
+    const options = this.vehicles.map((vehicle) => `<option value="${vehicle.id}" ${vehicle.id === this.selectedMileageVehicleId ? "selected" : ""}>${escapeHTML(vehicle.brand)} ${escapeHTML(vehicle.model)} — ${escapeHTML(vehicle.plate)}</option>`).join("");
+    return `<article><h3>Odometer history</h3>
+      <label>Vehicle<select id="mileage-vehicle">${options}</select></label>
+      <p>Newest reading is listed first. Deleting it updates current mileage and related calculations.</p>
+      <div class="table-scroll"><table><thead><tr><th>Recorded at</th><th>Mileage</th><th>Action</th></tr></thead><tbody>
+      ${this.mileageReadings.length ? this.mileageReadings.map((reading, index) => `<tr>
+        <td>${escapeHTML(reading.recorded_at)}</td><td>${Number(reading.mileage).toLocaleString("en-US")} km</td><td>
+        ${index === 0 ? `<button class="danger" data-action="delete-latest-mileage" data-id="${this.selectedMileageVehicleId}">Delete latest</button>` : "—"}</td></tr>`).join("") : `<tr><td colspan="3">No mileage readings recorded.</td></tr>`}
+      </tbody></table></div></article>`;
   }
 
   maintenanceView() {
@@ -180,7 +201,7 @@ class VehicleManagerPanel extends HTMLElement {
   }
 
   render() {
-    const views = {vehicles:this.vehiclesView(),maintenance:this.maintenanceView(),expenses:this.expensesView(),tags:this.tagsView()};
+    const views = {vehicles:this.vehiclesView(),mileage:this.mileageView(),maintenance:this.maintenanceView(),expenses:this.expensesView(),tags:this.tagsView()};
     this.shadowRoot.innerHTML = `<style>
       :host{display:block;max-width:1280px;margin:0 auto;padding:clamp(16px,3vw,32px);color:var(--primary-text-color);--accent:var(--primary-color,#41bdf5)}
       header,.tabs,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{margin-bottom:20px;padding:18px 20px;border-radius:16px;background:linear-gradient(125deg,var(--card-background-color),var(--secondary-background-color));box-shadow:var(--ha-card-box-shadow,0 2px 8px #0002)}h1{margin:0 auto 0 0;font-size:clamp(1.5rem,3vw,2rem)}
@@ -194,7 +215,7 @@ class VehicleManagerPanel extends HTMLElement {
       .table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card-background-color)}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--divider-color)}
       .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}.hint{color:var(--secondary-text-color);flex-basis:100%}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
     </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.0</span><button data-action="refresh">Refresh</button></header>
-      <nav class="tabs">${[["vehicles","Vehicles"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
+      <nav class="tabs">${[["vehicles","Vehicles"],["mileage","Mileage"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
       ${this.error?`<p class="error">${escapeHTML(this.error)}</p>`:""}${this.message?`<p class="notice">${escapeHTML(this.message)}</p>`:""}${views[this.tab]}`;
     this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -232,6 +253,7 @@ class VehicleManagerPanel extends HTMLElement {
     });
     this.shadowRoot.querySelector("#year")?.addEventListener("change", (event) => { this.year=event.target.value; this.page=1; this.load(); });
     this.shadowRoot.querySelector("#tag-filter")?.addEventListener("change", (event) => { this.tagFilter=event.target.value; this.page=1; this.load(); });
+    this.shadowRoot.querySelector("#mileage-vehicle")?.addEventListener("change", (event) => { this.selectedMileageVehicleId=Number(event.target.value); this.load(); });
   }
 
   async handleClick(event) {
@@ -255,6 +277,11 @@ class VehicleManagerPanel extends HTMLElement {
         const confirmName=prompt(`Type ${vehicle.brand} ${vehicle.model} to confirm deletion:`);
         if(confirmName!==null) await this.save("vehicles",{operation:"delete",id,confirm:confirmName}); break;
       }
+      case "delete-latest-mileage":
+        if (confirm("Delete the latest odometer reading? The current mileage and related calculations will be updated.")) {
+          await this.save("mileage", {operation:"delete_latest", vehicle_id:id});
+        }
+        break;
       case "add-maintenance": {
         const type=prompt(`Maintenance type for ${vehicle.model}:`); if(!type)return;
         const interval_days=prompt("Interval (days, optional)",""); if(interval_days===null)return;

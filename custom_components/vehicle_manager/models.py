@@ -13,6 +13,17 @@ def clean_text(value, field, required=True):
     return value or None
 
 
+def vehicle_id_from_unique_id(unique_id):
+    """Extract the stable vehicle id from any per-vehicle entity unique id."""
+    prefix = "vehicle_"
+    if not isinstance(unique_id, str) or not unique_id.startswith(prefix):
+        return None
+    vehicle_id, separator, _suffix = unique_id[len(prefix):].partition("_")
+    if not separator or not vehicle_id.isdecimal():
+        return None
+    return int(vehicle_id)
+
+
 def validate_year(value):
     try: year = int(value)
     except (TypeError, ValueError) as err: raise ValueError("Enter a valid vehicle year.") from err
@@ -80,6 +91,16 @@ def mileage_average(readings, months, multiplier, as_of=None):
     before = next((point for point in reversed(points) if point[0] <= window_start), None)
     after = next((point for point in points if point[0] >= window_start), None)
     end_time, end_mileage = points[-1]
+    window_points = ([before] if before else []) + [point for point in points if point[0] > window_start]
+    if any(later[1] < earlier[1] for earlier, later in zip(window_points, window_points[1:])):
+        if window_points:
+            result["data_start_date"] = window_points[0][0].date().isoformat()
+            result["data_end_date"] = window_points[-1][0].date().isoformat()
+            result["days_covered"] = round(
+                (window_points[-1][0] - window_points[0][0]).total_seconds() / 86400, 2
+            )
+        result["status"] = "Inconsistent odometer history"
+        return result
     if before and after and after[0] > before[0]:
         fraction = (window_start - before[0]).total_seconds() / (after[0] - before[0]).total_seconds()
         start_mileage = before[1] + (after[1] - before[1]) * fraction

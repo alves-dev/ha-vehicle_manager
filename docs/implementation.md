@@ -8,7 +8,10 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 - Um custo pode não ter tags, pois o esquema da SDD não exige vínculo. Quando há várias tags, qualquer conflito de veículo + data + tag rejeita o lançamento inteiro.
 - IDs inteiros estáveis do banco definem `unique_id` das entidades; mudanças de marca/modelo não criam novas entidades.
 - Ano aceito entre 1886 e dois anos além do ano corrente.
-- `recorded_at` ISO 8601 com fuso é preservado; a leitura atual é selecionada por horário registrado e id, e valores menores são sempre recusados.
+- O serviço `update_mileage` recebe veículo e quilometragem; a integração grava automaticamente a data/hora UTC da chamada. Leituras retroativas não são aceitas pela interface pública e valores menores são recusados. O timestamp existente no banco continua sendo usado para ordenar o histórico e as médias.
+- A aba Mileage lista o histórico por veículo e permite excluir somente a leitura mais recente. A exclusão restaura a quilometragem anterior e recalcula médias e manutenção; uma manutenção concluída cuja linha de base coincidia com a leitura removida é rebased para a leitura anterior.
+- A limpeza do registro de entidades reconhece IDs com sufixos de tamanho variável, incluindo os sensores de consumo e médias.
+- Leituras retroativas são recusadas; se dados históricos já tiverem regressão de quilometragem na janela, os sensores de média ficam `unknown` e indicam o histórico inconsistente.
 - Migrations são aditivas e versionadas em `schema_version`; a versão 1 cria o schema inicial, a versão 2 adiciona os consumos opcionais em cidade/rodovia (`km/L`) e a versão 3 preenche as linhas de base de manutenções ainda não concluídas.
 - O painel e os nomes/atributos exibidos pelas entidades usam inglês. O painel mostra marca, versão e adapta o logo ao tema do Home Assistant.
 - O consumo urbano e rodoviário é disponibilizado em sensores próprios (`km/L`), sem duplicação nos atributos do sensor de odômetro.

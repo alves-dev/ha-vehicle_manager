@@ -2,6 +2,7 @@
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from .const import DOMAIN
+from .models import vehicle_id_from_unique_id
 
 async def async_cleanup_orphan_registry_entries(hass, repo, config_entry_id: str) -> None:
     """Remove per-vehicle entities and devices whose vehicle was physically deleted."""
@@ -14,11 +15,8 @@ async def async_cleanup_orphan_registry_entries(hass, repo, config_entry_id: str
     for entity in er.async_entries_for_config_entry(entity_registry, config_entry_id):
         if entity.platform != DOMAIN:
             continue
-        unique_id = entity.unique_id
-        if not unique_id.startswith("vehicle_"):
-            continue
-        parts = unique_id.split("_")
-        if len(parts) == 3 and parts[1].isdigit() and parts[1] not in active_ids:
+        vehicle_id = vehicle_id_from_unique_id(entity.unique_id)
+        if vehicle_id is not None and str(vehicle_id) not in active_ids:
             orphan_entity_ids.append(entity.entity_id)
     for entity_id in orphan_entity_ids:
         entity_registry.async_remove(entity_id)

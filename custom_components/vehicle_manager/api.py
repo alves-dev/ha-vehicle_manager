@@ -16,6 +16,15 @@ class VehicleManagerAPI(HomeAssistantView):
         if resource == "vehicles": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.vehicles)})
         if resource == "maintenance": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.maintenance)})
         if resource == "tags": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.tags)})
+        if resource == "mileage":
+            try:
+                vehicle_id = int(query.get('vehicle_id', 0))
+                if not vehicle_id:
+                    raise ValueError("Select a vehicle to view mileage history.")
+                items = await request.app['hass'].async_add_executor_job(repo.mileage_readings, vehicle_id)
+                return self.json({'items': items})
+            except (ValueError, TypeError) as err:
+                return self.json_message(str(err), status_code=400)
         if resource == "expenses":
             return self.json(await request.app['hass'].async_add_executor_job(repo.expenses, query.get('year'), query.get('page',1), int(query['vehicle_id']) if query.get('vehicle_id') else None, int(query['tag_id']) if query.get('tag_id') else None))
         if resource == "years":
@@ -35,7 +44,11 @@ class VehicleManagerAPI(HomeAssistantView):
 
                 elif data.get('id'): await hass.async_add_executor_job(repo.update_vehicle,vid,data)
                 else: await hass.async_add_executor_job(repo.add_vehicle,data)
-            elif resource=='mileage': await hass.async_add_executor_job(repo.add_mileage,vid,data.get('mileage'),data.get('recorded_at'))
+            elif resource=='mileage':
+                if operation == 'delete_latest':
+                    await hass.async_add_executor_job(repo.delete_latest_mileage, int(data.get('vehicle_id') or vid))
+                else:
+                    await hass.async_add_executor_job(repo.add_mileage,vid,data.get('mileage'))
             elif resource=='maintenance':
                 if operation=='complete': await hass.async_add_executor_job(repo.complete_maintenance,vid)
                 else: await hass.async_add_executor_job(repo.save_maintenance,data)

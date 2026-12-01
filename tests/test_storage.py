@@ -109,6 +109,57 @@ class MaintenanceStorageTests(unittest.TestCase):
         self.assertEqual(migrated["percentage"], 100)
         self.assertTrue(migrated["required"])
 
+    def test_mileage_rejects_regressing_readings(self):
+        self.repo.add_mileage(self.vehicle_id, 100)
+        with self.assertRaisesRegex(ValueError, "lower than the current reading"):
+            self.repo.add_mileage(self.vehicle_id, 99)
+        self.repo.add_mileage(self.vehicle_id, 120)
+        self.assertEqual(self.repo.mileage(self.vehicle_id)["mileage"], 120)
+
+    def test_delete_latest_mileage_restores_previous_reading_and_maintenance_target(self):
+        self.repo.add_mileage(self.vehicle_id, 100)
+        item = self.save_maintenance(interval_mileage="50")
+        self.repo.add_mileage(self.vehicle_id, 150)
+
+        deleted = self.repo.delete_latest_mileage(self.vehicle_id)
+
+        self.assertEqual(deleted["mileage"], 150)
+        self.assertEqual(self.repo.mileage(self.vehicle_id)["mileage"], 100)
+        self.assertEqual(self.repo.mileage_readings(self.vehicle_id)[0]["mileage"], 100)
+        maintenance = next(row for row in self.repo.maintenance() if row["id"] == item["id"])
+        self.assertEqual(maintenance["next_due_mileage"], 150)
+        self.assertEqual(maintenance["percentage"], 0)
+
+    def test_delete_latest_rebases_completed_maintenance_to_previous_reading(self):
+        self.repo.add_mileage(self.vehicle_id, 100)
+        item = self.save_maintenance(interval_mileage="50")
+        self.repo.add_mileage(self.vehicle_id, 120)
+        self.repo.complete_maintenance(item["id"])
+
+        self.repo.delete_latest_mileage(self.vehicle_id)
+
+        maintenance = next(row for row in self.repo.maintenance() if row["id"] == item["id"])
+        self.assertEqual(maintenance["last_completed_mileage"], 100)
+        self.assertEqual(maintenance["next_due_mileage"], 150)
+
+    def test_delete_latest_mileage_requires_existing_reading(self):
+        with self.assertRaisesRegex(ValueError, "no mileage readings"):
+            self.repo.delete_latest_mileage(self.vehicle_id)
+
+    def test_current_mileage_orders_offsets_by_actual_instant(self):
+        with self.repo.connect() as db:
+            db.executemany(
+                "INSERT INTO vehicle_mileage(vehicle_id,mileage,recorded_at,created_at) VALUES(?,?,?,?)",
+                [
+                    (self.vehicle_id, 100, "2025-01-10T12:00:00-05:00", "created"),
+                    # This timestamp sorts later as text but is actually one hour earlier in UTC.
+                    (self.vehicle_id, 150, "2025-01-10T16:00:00+00:00", "created"),
+                ],
+            )
+
+        self.assertEqual(self.repo.mileage(self.vehicle_id)["mileage"], 100)
+        self.assertEqual(self.repo.vehicles()[0]["current_mileage"], 100)
+
 
 if __name__ == "__main__":
     unittest.main()

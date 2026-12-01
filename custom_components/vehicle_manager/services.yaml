@@ -15,7 +15,3 @@ update_mileage:
           min: 0
           step: 1
           mode: box
-    recorded_at:
-      required: false
-      selector:
-        datetime: {}
