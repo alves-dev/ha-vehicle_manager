@@ -1,0 +1,21 @@
+update_mileage:
+  name: Atualizar quilometragem
+  description: Registra uma leitura de odômetro para um veículo.
+  fields:
+    vehicle_id:
+      required: true
+      selector:
+        number:
+          min: 1
+          mode: box
+    mileage:
+      required: true
+      selector:
+        number:
+          min: 0
+          step: 1
+          mode: box
+    recorded_at:
+      required: false
+      selector:
+        datetime: {}

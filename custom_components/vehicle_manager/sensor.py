@@ -1,0 +1,111 @@
+"""Vehicle odometer, fuel economy, and distance-rate sensors."""
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.const import UnitOfLength
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .const import DOMAIN
+
+
+METRICS = {
+    "mileage": ("Mileage", UnitOfLength.KILOMETERS, "mdi:counter"),
+    "city_efficiency_km_l": ("City Fuel Economy", "km/L", "mdi:city-variant-outline"),
+    "highway_efficiency_km_l": ("Highway Fuel Economy", "km/L", "mdi:highway"),
+    "weekly_average": ("Average Distance per Week", "km/week", "mdi:calendar-week"),
+    "monthly_average": ("Average Distance per Month", "km/month", "mdi:calendar-month"),
+    "daily_average": ("Average Distance per Day", "km/day", "mdi:calendar-today"),
+}
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    state = hass.data[DOMAIN][entry.entry_id]
+    known = set()
+
+    def add_missing():
+        entities = []
+        for vehicle in state["coordinator"].data["vehicles"]:
+            if vehicle["id"] not in known:
+                known.add(vehicle["id"])
+                entities.extend(
+                    VehicleMetricSensor(state["coordinator"], vehicle["id"], metric)
+                    for metric in METRICS
+                )
+        if entities:
+            async_add_entities(entities)
+
+    state.setdefault("entity_callbacks", []).append(add_missing)
+    state["coordinator"].async_add_listener(add_missing)
+    add_missing()
+
+
+class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
+    """Expose one metric for a vehicle."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator, vehicle_id, metric):
+        super().__init__(coordinator)
+        self.vehicle_id = vehicle_id
+        self.metric = metric
+        label, unit, icon = METRICS[metric]
+        self.label = label
+        self._attr_unique_id = f"vehicle_{vehicle_id}_{metric}"
+        self._attr_native_unit_of_measurement = unit
+        self._attr_icon = icon
+        if metric not in ("mileage", "city_efficiency_km_l", "highway_efficiency_km_l"):
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+
+    @property
+    def _vehicle(self):
+        return next(
+            (v for v in self.coordinator.data["vehicles"] if v["id"] == self.vehicle_id),
+            None,
+        )
+
+    @property
+    def available(self):
+        return self._vehicle is not None
+
+    @property
+    def native_value(self):
+        vehicle = self._vehicle
+        if not vehicle:
+            return None
+        if self.metric == "mileage":
+            return vehicle["current_mileage"]
+        if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
+            return vehicle.get(self.metric)
+        key = self.metric.removesuffix("_average")
+        result = vehicle.get("mileage_averages", {}).get(key)
+        return result["value"] if result and result["value"] is not None else None
+
+    @property
+    def name(self):
+        return self.label
+
+    @property
+    def extra_state_attributes(self):
+        vehicle = self._vehicle
+        if not vehicle:
+            return {}
+        if self.metric == "mileage":
+            fields = ("id", "brand", "model", "plate", "year", "last_recorded_at", "reading_count")
+            attributes = {key: vehicle[key] for key in fields if key in vehicle and vehicle[key] is not None}
+            if vehicle.get("fipe_code"):
+                attributes["fipe_code"] = vehicle["fipe_code"]
+            return attributes
+        if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
+            return {}
+        key = self.metric.removesuffix("_average")
+        result = vehicle.get("mileage_averages", {}).get(key)
+        if not result:
+            return {"status": "Insufficient odometer history"}
+        return {key: value for key, value in result.items() if key != "value"}
+
+    @property
+    def device_info(self):
+        vehicle = self._vehicle
+        return {
+            "identifiers": {(DOMAIN, str(self.vehicle_id))},
+            "name": f"{vehicle['brand']} {vehicle['model']}" if vehicle else f"Vehicle {self.vehicle_id}",
+            "manufacturer": vehicle["brand"] if vehicle else None,
+            "model": vehicle["model"] if vehicle else None,
+        }

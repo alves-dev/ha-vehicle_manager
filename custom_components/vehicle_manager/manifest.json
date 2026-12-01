@@ -1,0 +1,16 @@
+{
+  "domain": "vehicle_manager",
+  "name": "Vehicle Manager",
+  "codeowners": [
+    "@alves-dev"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/alves-dev/ha-vehicle_manager",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "requirements": [],
+  "version": "2026.12.0",
+  "dependencies": [
+    "panel_custom"
+  ]
+}

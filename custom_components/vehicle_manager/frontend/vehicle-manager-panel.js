@@ -1,0 +1,258 @@
+const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+class VehicleManagerPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.tab = "vehicles";
+    this.vehicles = [];
+    this.maintenance = [];
+    this.tags = [];
+    this.expenses = {items: [], pages: 1};
+    this.year = new Date().getFullYear();
+    this.years = [this.year];
+    this.tagFilter = "";
+    this.page = 1;
+    this.editingVehicleId = null;
+    this.error = "";
+    this.message = "";
+    this.attachShadow({mode:"open"});
+    this._hass = null;
+    this._loaded = false;
+  }
+
+  set hass(value) {
+    this._hass = value;
+    this.toggleAttribute("dark", Boolean(value?.themes?.darkMode));
+    if (value && !this._loaded) {
+      this._loaded = true;
+      this.load();
+    }
+  }
+
+  get hass() { return this._hass; }
+
+  connectedCallback() {
+    if (this._hass && !this._loaded) {
+      this._loaded = true;
+      this.load();
+    }
+  }
+
+  async api(resource, body = null, query = "") {
+    const accessToken = this.hass?.auth?.data?.access_token;
+    if (!accessToken) {
+      throw new Error("The Home Assistant session is not available yet.");
+    }
+    const path = `/api/vehicle_manager/${resource}${query}`;
+    const response = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? {"Content-Type":"application/json"} : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: "same-origin",
+    });
+    const text = await response.text();
+    let data;
+    try { data = text ? JSON.parse(text) : {}; }
+    catch { throw new Error(`Invalid API response (${response.status}).`); }
+    if (!response.ok) throw new Error(data.message || `API request failed (${response.status}).`);
+    return data;
+  }
+
+  async load() {
+    try {
+      [this.vehicles, this.maintenance, this.tags] = await Promise.all(
+        ["vehicles","maintenance","tags"].map(async (resource) => (await this.api(resource)).items),
+      );
+      this.years = [...new Set([this.year, ...(await this.api("years")).items])].sort((a,b)=>b-a);
+      const filters = new URLSearchParams({year:this.year,page:this.page});
+      if (this.tagFilter) filters.set("tag_id",this.tagFilter);
+      this.expenses = await this.api("expenses", null, `?${filters}`);
+      this.error = "";
+    } catch (error) { this.error = error.message; }
+    this.render();
+  }
+
+  async save(resource, data) {
+    try {
+      await this.api(resource, data);
+      this.message = "Saved successfully.";
+      this.error = "";
+      if (resource === "vehicles" && data.id && !data.operation) this.editingVehicleId = null;
+      await this.load();
+    } catch (error) { this.error = error.message; this.render(); }
+  }
+
+  form(resource, content) {
+    return `<form data-resource="${resource}">${content}<button>Save</button></form>`;
+  }
+
+  vehicleForm() {
+    return `<article><h3>Add vehicle</h3>${this.form("vehicles", `
+      <label>Make<input name="brand" required></label><label>Model<input name="model" required></label>
+      <label>License plate<input name="plate" required></label><label>Year<input name="year" type="number" required></label>
+      <label>FIPE code<input name="fipe_code"></label>
+      <label>City fuel economy (km/L)<input name="city_efficiency_km_l" type="number" min="0.01" step="0.01"></label>
+      <label>Highway fuel economy (km/L)<input name="highway_efficiency_km_l" type="number" min="0.01" step="0.01"></label>`)}</article>`;
+  }
+
+  vehicleEditForm(vehicle) {
+    return `<h3>Edit vehicle</h3><form data-resource="vehicles" data-vehicle-edit="${vehicle.id}">
+      <label>Make<input name="brand" value="${escapeHTML(vehicle.brand)}" required></label>
+      <label>Model<input name="model" value="${escapeHTML(vehicle.model)}" required></label>
+      <label>License plate<input name="plate" value="${escapeHTML(vehicle.plate)}" required></label>
+      <label>Year<input name="year" type="number" value="${vehicle.year}" required></label>
+      <label>FIPE code<input name="fipe_code" value="${escapeHTML(vehicle.fipe_code || "")}"></label>
+      <label>City fuel economy (km/L)<input name="city_efficiency_km_l" type="number" min="0.01" step="0.01" value="${vehicle.city_efficiency_km_l ?? ""}"></label>
+      <label>Highway fuel economy (km/L)<input name="highway_efficiency_km_l" type="number" min="0.01" step="0.01" value="${vehicle.highway_efficiency_km_l ?? ""}"></label>
+      <button>Save changes</button><button type="button" class="secondary" data-action="cancel-edit">Cancel</button></form>`;
+  }
+
+  vehiclesView() {
+    return `${this.vehicleForm()}<div class="grid">${this.vehicles.map((v) => `<article>
+      ${this.editingVehicleId === v.id ? this.vehicleEditForm(v) : `
+      <h3>${escapeHTML(v.brand)} ${escapeHTML(v.model)}</h3><p>License plate: ${escapeHTML(v.plate)}</p>
+      <p>Year: ${v.year}${v.current_mileage != null ? ` · ${v.current_mileage} km` : ""}</p>
+      <p>City: ${v.city_efficiency_km_l == null ? "—" : `${v.city_efficiency_km_l} km/L`} · Highway: ${v.highway_efficiency_km_l == null ? "—" : `${v.highway_efficiency_km_l} km/L`}</p>
+      <div class="actions"><button class="secondary" data-action="edit-vehicle" data-id="${v.id}">Edit</button>
+      <button class="danger" data-action="delete-vehicle" data-id="${v.id}">Delete</button></div>`}</article>`).join("")}</div>`;
+  }
+
+  maintenanceView() {
+    const options = this.vehicles.map((v) => `<option value="${v.id}">${escapeHTML(v.brand)} ${escapeHTML(v.model)} — ${escapeHTML(v.plate)}</option>`).join("");
+    return `<article><h3>Add maintenance</h3>${this.form("maintenance", `
+      <label>Vehicle<select name="vehicle_id" required>${options}</select></label>
+      <label>Type<input name="type" required></label><label>Interval (days)<input name="interval_days" type="number"></label>
+      <label>Interval (km)<input name="interval_mileage" type="number"></label><label>Note<input name="note"></label>`)}</article>
+      <div class="grid">${this.maintenance.map((m) => `<article><h3>${escapeHTML(m.type)} · ${escapeHTML(m.brand)} ${escapeHTML(m.model)}</h3>
+      <p>Progress: ${m.percentage == null ? "—" : `${Math.round(m.percentage)}%`}${m.required ? " · due" : ""}</p>
+      <p>Next due: ${escapeHTML(m.next_due_at || "—")} · ${m.next_due_mileage ?? "—"} km</p>
+      <div class="actions"><button class="secondary" data-action="edit-maintenance" data-id="${m.id}">Edit</button>
+      <button data-action="complete-maintenance" data-id="${m.id}">Mark complete</button></div></article>`).join("")}</div>`;
+  }
+
+  tagsView() {
+    return `<article><h3>Tags</h3>${this.form("tags", `<label>Name<input name="name" required></label>`)}
+      ${this.tags.map((t) => `<p>${escapeHTML(t.name)} (${t.usage_count} expenses)
+      <button class="secondary" data-action="edit-tag" data-id="${t.id}">Edit</button>
+      <button class="danger" data-action="delete-tag" data-id="${t.id}">Delete</button></p>`).join("")}</article>`;
+  }
+
+  expensesView() {
+    const vehicleOptions=this.vehicles.map((v)=>`<option value="${v.id}">${escapeHTML(v.brand)} ${escapeHTML(v.model)} — ${escapeHTML(v.plate)}</option>`).join("");
+    const tagChecks=this.tags.map((t)=>`<label class="check"><input type="checkbox" name="tag_ids" value="${t.id}">${escapeHTML(t.name)}</label>`).join("");
+    return `<article><h3>Add expense</h3>${this.form("expenses", `
+      <label>Vehicle<select name="vehicle_id" required>${vehicleOptions}</select></label>
+      <label>Date<input name="expense_date" type="date" value="${new Date().toISOString().slice(0,10)}" required></label>
+      <label>Amount (BRL)<input name="amount" type="number" min="0.01" step="0.01" required></label>
+      <label>Description<input name="description" required></label>
+      <label>Reference link<input name="reference_url" type="url"></label>
+      <fieldset><legend>Tags</legend>${tagChecks||"<span>Add a tag in the Tags tab.</span>"}</fieldset>`)}</article>
+      <article><h3>Expense history</h3><label>Year<select id="year">${this.years.map((y) => `<option ${Number(this.year)===y?"selected":""}>${y}</option>`).join("")}</select></label>
+      <label>Tag<select id="tag-filter"><option value="">All</option>${this.tags.map((t)=>`<option value="${t.id}" ${String(t.id)===String(this.tagFilter)?"selected":""}>${escapeHTML(t.name)}</option>`).join("")}</select></label>
+      <div class="table-scroll"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Description</th><th>Tags</th><th>Amount</th><th></th></tr></thead><tbody>
+      ${this.expenses.items.map((x) => `<tr><td>${escapeHTML(x.expense_date)}</td><td>${escapeHTML(x.brand)} ${escapeHTML(x.model)}</td>
+      <td>${escapeHTML(x.description)}${x.reference_url ? ` · <a href="${escapeHTML(x.reference_url)}" target="_blank" rel="noreferrer">link</a>` : ""}</td>
+      <td>${x.tags.map((t) => escapeHTML(t.name)).join(", ") || "—"}</td><td>R$ ${Number(x.amount).toFixed(2)}</td><td>
+      <button class="secondary" data-action="edit-expense" data-id="${x.id}">Edit</button>
+      <button class="danger" data-action="delete-expense" data-id="${x.id}">Delete</button></td></tr>`).join("")}</tbody></table></div>
+      <div class="actions"><button class="secondary" data-action="prev-page" ${this.page<=1?"disabled":""}>Previous</button>
+      Page ${this.page}/${this.expenses.pages||1}<button class="secondary" data-action="next-page" ${this.page>=(this.expenses.pages||1)?"disabled":""}>Next</button></div></article>`;
+  }
+
+  render() {
+    const views = {vehicles:this.vehiclesView(),maintenance:this.maintenanceView(),expenses:this.expensesView(),tags:this.tagsView()};
+    this.shadowRoot.innerHTML = `<style>
+      :host{display:block;max-width:1280px;margin:0 auto;padding:clamp(16px,3vw,32px);color:var(--primary-text-color);--accent:var(--primary-color,#41bdf5)}
+      header,.tabs,.actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}header{margin-bottom:20px;padding:18px 20px;border-radius:16px;background:linear-gradient(125deg,var(--card-background-color),var(--secondary-background-color));box-shadow:var(--ha-card-box-shadow,0 2px 8px #0002)}h1{margin:0 auto 0 0;font-size:clamp(1.5rem,3vw,2rem)}
+      .brand{width:52px;height:52px;object-fit:contain}.brand.dark{display:none}:host([dark]) .brand.light{display:none}:host([dark]) .brand.dark{display:block}.version{font-size:.85rem;color:var(--secondary-text-color)}
+      button{border:0;border-radius:6px;padding:9px 13px;cursor:pointer;background:var(--accent);color:white}
+      button.secondary{background:var(--secondary-background-color);color:var(--primary-text-color)}button.danger{background:#b3261e}
+      button:disabled{opacity:.5;cursor:default}.tabs{margin:18px 0}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+      article{background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:14px;padding:18px;box-shadow:var(--ha-card-box-shadow,0 1px 4px #0002)}
+      article h3{margin:0 0 8px}article p{margin:5px 0}.actions{margin-top:12px}form{padding:12px 0;display:flex;gap:8px;flex-wrap:wrap}fieldset{display:flex;gap:10px;flex-wrap:wrap;border:1px solid var(--divider-color);border-radius:6px}.check{display:flex;flex-direction:row;align-items:center}
+      label{display:flex;flex-direction:column;gap:6px;font-size:.92rem}input,select{min-width:170px;padding:10px 12px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color)}
+      .table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card-background-color)}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--divider-color)}
+      .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
+    </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.0</span><button data-action="refresh">Refresh</button></header>
+      <nav class="tabs">${[["vehicles","Vehicles"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
+      ${this.error?`<p class="error">${escapeHTML(this.error)}</p>`:""}${this.message?`<p class="notice">${escapeHTML(this.message)}</p>`:""}${views[this.tab]}`;
+    this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const data = Object.fromEntries(new FormData(form));
+      if (form.dataset.vehicleEdit) data.id = Number(form.dataset.vehicleEdit);
+      if (form.dataset.resource === "expenses") {
+        data.vehicle_id = Number(data.vehicle_id);
+        data.tag_ids = [...form.querySelectorAll('input[name="tag_ids"]:checked')].map((input)=>Number(input.value));
+      }
+      this.save(form.dataset.resource, data);
+      form.reset();
+    }));
+    this.shadowRoot.querySelectorAll("button[data-action]").forEach((button) => {
+      button.addEventListener("click", (event) => this.handleClick(event));
+    });
+    this.shadowRoot.querySelector("#year")?.addEventListener("change", (event) => { this.year=event.target.value; this.page=1; this.load(); });
+    this.shadowRoot.querySelector("#tag-filter")?.addEventListener("change", (event) => { this.tagFilter=event.target.value; this.page=1; this.load(); });
+  }
+
+  async handleClick(event) {
+    const button=event.target.closest("button[data-action]");
+    if (!button) return;
+    const id=Number(button.dataset.id);
+    const vehicle=this.vehicles.find((v)=>v.id===id);
+    const maintenance=this.maintenance.find((m)=>m.id===id);
+    const expense=this.expenses.items.find((x)=>x.id===id);
+    switch(button.dataset.action) {
+      case "tab": this.tab=button.dataset.tab; this.render(); break;
+      case "refresh": await this.load(); break;
+      case "prev-page": this.page--; await this.load(); break;
+      case "next-page": this.page++; await this.load(); break;
+      case "edit-vehicle": {
+        this.editingVehicleId = this.editingVehicleId === id ? null : id;
+        this.render(); break;
+      }
+      case "cancel-edit": this.editingVehicleId = null; this.render(); break;
+      case "delete-vehicle": {
+        const confirmName=prompt(`Type ${vehicle.brand} ${vehicle.model} to confirm deletion:`);
+        if(confirmName!==null) await this.save("vehicles",{operation:"delete",id,confirm:confirmName}); break;
+      }
+      case "add-maintenance": {
+        const type=prompt(`Maintenance type for ${vehicle.model}:`); if(!type)return;
+        const interval_days=prompt("Interval (days, optional)",""); if(interval_days===null)return;
+        const interval_mileage=prompt("Interval (km, optional)",""); if(interval_mileage===null)return;
+        const note=prompt("Note (optional)",""); if(note===null)return;
+        await this.save("maintenance",{vehicle_id:id,type,interval_days,interval_mileage,note}); break;
+      }
+      case "edit-maintenance": {
+        const type=prompt("Maintenance type",maintenance.type); if(type===null)return;
+        const interval_days=prompt("Interval (days)",maintenance.interval_days||""); if(interval_days===null)return;
+        const interval_mileage=prompt("Interval (km)",maintenance.interval_mileage||""); if(interval_mileage===null)return;
+        const note=prompt("Note",maintenance.note||""); if(note===null)return;
+        await this.save("maintenance",{id,vehicle_id:maintenance.vehicle_id,type,interval_days,interval_mileage,note}); break;
+      }
+      case "complete-maintenance": await this.save("maintenance",{operation:"complete",id}); break;
+      case "add-expense": await this.promptExpense(vehicle); break;
+      case "edit-expense": await this.promptExpense(expense,true); break;
+      case "delete-expense": if(confirm("Delete this expense?")) await this.save("expenses",{operation:"delete",id}); break;
+      case "edit-tag": {const name=prompt("Tag name",this.tags.find((t)=>t.id===id).name);if(name!==null)await this.save("tags",{id,name});break;}
+      case "delete-tag": await this.save("tags",{operation:"delete",id}); break;
+    }
+  }
+
+  async promptExpense(item, edit=false) {
+    const expense_date=prompt("Expense date (YYYY-MM-DD)",edit?item.expense_date:new Date().toISOString().slice(0,10)); if(!expense_date)return;
+    const amount=prompt("Amount (BRL)",edit?item.amount:""); if(!amount)return;
+    const description=prompt("Description",edit?item.description:""); if(!description)return;
+    const reference_url=prompt("Reference link (optional)",edit?item.reference_url||"":""); if(reference_url===null)return;
+    const existing=edit?item.tags.map((t)=>t.id).join(","):"";
+    const tag_ids=prompt(`Tag IDs separated by commas (${this.tags.map((t)=>`${t.id}:${t.name}`).join(", ")})`,existing); if(tag_ids===null)return;
+    const vehicle_id=edit?item.vehicle_id:Number(item.id);
+    await this.save("expenses",{id:edit?item.id:undefined,vehicle_id,expense_date,amount,description,reference_url,tag_ids:tag_ids?tag_ids.split(",").map((v)=>Number(v.trim())):[]});
+  }
+}
+
+if (!customElements.get("vehicle-manager-panel")) {
+  customElements.define("vehicle-manager-panel",VehicleManagerPanel);
+}

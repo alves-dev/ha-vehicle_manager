@@ -1,0 +1,21 @@
+"""Loads the domain state for entities and panel refreshes."""
+import logging
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+from .const import DOMAIN
+
+async def async_setup_coordinator(hass, repo):
+    async def update():
+        vehicles=await hass.async_add_executor_job(repo.vehicles)
+        mileage_history=await hass.async_add_executor_job(repo.mileage_history)
+        from .models import mileage_averages
+        for vehicle in vehicles:
+            vehicle['mileage_averages']=mileage_averages(mileage_history.get(vehicle['id'], []))
+        maintenance=await hass.async_add_executor_job(repo.maintenance)
+        for item in maintenance:
+            from .models import maintenance_progress
+            vehicle=next((v for v in vehicles if v['id']==item['vehicle_id']),None)
+            item['percentage'],item['required']=maintenance_progress(item, vehicle['current_mileage'] if vehicle else None)
+        return {'vehicles':vehicles,'maintenance':maintenance}
+    coordinator=DataUpdateCoordinator(hass, logging.getLogger(__name__), name=DOMAIN, update_method=update)
+    await coordinator.async_config_entry_first_refresh()
+    return coordinator
