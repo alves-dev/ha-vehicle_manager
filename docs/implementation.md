@@ -9,10 +9,11 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 - IDs inteiros estáveis do banco definem `unique_id` das entidades; mudanças de marca/modelo não criam novas entidades.
 - Ano aceito entre 1886 e dois anos além do ano corrente.
 - `recorded_at` ISO 8601 com fuso é preservado; a leitura atual é selecionada por horário registrado e id, e valores menores são sempre recusados.
-- Migrations são aditivas e versionadas em `schema_version`; a versão 1 cria o schema inicial e a versão 2 adiciona os consumos opcionais em cidade/rodovia (`km/L`).
+- Migrations são aditivas e versionadas em `schema_version`; a versão 1 cria o schema inicial, a versão 2 adiciona os consumos opcionais em cidade/rodovia (`km/L`) e a versão 3 preenche as linhas de base de manutenções ainda não concluídas.
 - O painel e os nomes/atributos exibidos pelas entidades usam inglês. O painel mostra marca, versão e adapta o logo ao tema do Home Assistant.
 - O consumo urbano e rodoviário é disponibilizado em sensores próprios (`km/L`), sem duplicação nos atributos do sensor de odômetro.
 - As médias são calculadas sobre janelas móveis de 6, 12 e 3 meses, respectivamente; datas de análise e de cobertura dos dados ficam nos atributos de cada sensor.
+- Manutenções começam com linha de base na data e quilometragem atuais. A primeira leitura de odômetro preenche o alvo por km que ainda não podia ser calculado; editar intervalos recalcula os alvos a partir da linha de base, sem marcar a manutenção como concluída.
 
 ## API do painel
 

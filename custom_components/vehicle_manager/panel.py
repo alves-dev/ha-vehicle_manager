@@ -3,7 +3,7 @@ from homeassistant.components import panel_custom
 from homeassistant.core import HomeAssistant
 from .const import PANEL_ICON, PANEL_TITLE, PANEL_URL
 
-PANEL_VERSION = "2026.12.0-7"
+PANEL_VERSION = "2026.12.0-9"
 MODULE_URL = f"/vehicle_manager/vehicle-manager-panel.js?v={PANEL_VERSION}"
 
 async def async_register_panel(hass: HomeAssistant) -> None:

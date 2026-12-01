@@ -13,6 +13,7 @@ class VehicleManagerPanel extends HTMLElement {
     this.tagFilter = "";
     this.page = 1;
     this.editingVehicleId = null;
+    this.editingMaintenanceId = null;
     this.error = "";
     this.message = "";
     this.attachShadow({mode:"open"});
@@ -76,13 +77,16 @@ class VehicleManagerPanel extends HTMLElement {
   }
 
   async save(resource, data) {
+    this.message = "";
     try {
       await this.api(resource, data);
       this.message = "Saved successfully.";
       this.error = "";
       if (resource === "vehicles" && data.id && !data.operation) this.editingVehicleId = null;
+      if (resource === "maintenance" && data.id && !data.operation) this.editingMaintenanceId = null;
       await this.load();
-    } catch (error) { this.error = error.message; this.render(); }
+      return true;
+    } catch (error) { this.message = ""; this.error = error.message; this.render(); return false; }
   }
 
   form(resource, content) {
@@ -124,13 +128,26 @@ class VehicleManagerPanel extends HTMLElement {
     const options = this.vehicles.map((v) => `<option value="${v.id}">${escapeHTML(v.brand)} ${escapeHTML(v.model)} — ${escapeHTML(v.plate)}</option>`).join("");
     return `<article><h3>Add maintenance</h3>${this.form("maintenance", `
       <label>Vehicle<select name="vehicle_id" required>${options}</select></label>
-      <label>Type<input name="type" required></label><label>Interval (days)<input name="interval_days" type="number"></label>
-      <label>Interval (km)<input name="interval_mileage" type="number"></label><label>Note<input name="note"></label>`)}</article>
-      <div class="grid">${this.maintenance.map((m) => `<article><h3>${escapeHTML(m.type)} · ${escapeHTML(m.brand)} ${escapeHTML(m.model)}</h3>
+      <label>Type<input name="type" required></label><label>Interval (days)<input name="interval_days" type="number" min="1" step="1"></label>
+      <label>Interval (km)<input name="interval_mileage" type="number" min="1" step="1"></label><label>Note<input name="note"></label>
+      <small class="hint">Enter at least one interval. The schedule starts today and at the current odometer reading.</small>`)}</article>
+      <div class="grid">${this.maintenance.map((m) => `<article>${this.editingMaintenanceId === m.id ? this.maintenanceEditForm(m) : `<h3>${escapeHTML(m.type)} · ${escapeHTML(m.brand)} ${escapeHTML(m.model)}</h3>
       <p>Progress: ${m.percentage == null ? "—" : `${Math.round(m.percentage)}%`}${m.required ? " · due" : ""}</p>
       <p>Next due: ${escapeHTML(m.next_due_at || "—")} · ${m.next_due_mileage ?? "—"} km</p>
       <div class="actions"><button class="secondary" data-action="edit-maintenance" data-id="${m.id}">Edit</button>
-      <button data-action="complete-maintenance" data-id="${m.id}">Mark complete</button></div></article>`).join("")}</div>`;
+      <button data-action="complete-maintenance" data-id="${m.id}">Mark complete</button></div>`}</article>`).join("")}</div>`;
+  }
+
+  maintenanceEditForm(item) {
+    const vehicle = this.vehicles.find((v) => v.id === item.vehicle_id);
+    return `<h3>Edit maintenance</h3><form data-resource="maintenance" data-maintenance-edit="${item.id}">
+      <input type="hidden" name="vehicle_id" value="${item.vehicle_id}">
+      <p>Vehicle: ${vehicle ? `${escapeHTML(vehicle.brand)} ${escapeHTML(vehicle.model)} — ${escapeHTML(vehicle.plate)}` : "—"}</p>
+      <label>Type<input name="type" value="${escapeHTML(item.type)}" required></label>
+      <label>Interval (days)<input name="interval_days" type="number" min="1" step="1" value="${item.interval_days ?? ""}"></label>
+      <label>Interval (km)<input name="interval_mileage" type="number" min="1" step="1" value="${item.interval_mileage ?? ""}"></label>
+      <label>Note<input name="note" value="${escapeHTML(item.note || "")}"></label>
+      <button>Save changes</button><button type="button" class="secondary" data-action="cancel-maintenance-edit">Cancel</button></form>`;
   }
 
   tagsView() {
@@ -175,20 +192,40 @@ class VehicleManagerPanel extends HTMLElement {
       article h3{margin:0 0 8px}article p{margin:5px 0}.actions{margin-top:12px}form{padding:12px 0;display:flex;gap:8px;flex-wrap:wrap}fieldset{display:flex;gap:10px;flex-wrap:wrap;border:1px solid var(--divider-color);border-radius:6px}.check{display:flex;flex-direction:row;align-items:center}
       label{display:flex;flex-direction:column;gap:6px;font-size:.92rem}input,select{min-width:170px;padding:10px 12px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color)}
       .table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card-background-color)}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--divider-color)}
-      .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
+      .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}.hint{color:var(--secondary-text-color);flex-basis:100%}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
     </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.0</span><button data-action="refresh">Refresh</button></header>
       <nav class="tabs">${[["vehicles","Vehicles"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
       ${this.error?`<p class="error">${escapeHTML(this.error)}</p>`:""}${this.message?`<p class="notice">${escapeHTML(this.message)}</p>`:""}${views[this.tab]}`;
-    this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", (event) => {
+    this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const data = Object.fromEntries(new FormData(form));
+      if (form.dataset.resource === "maintenance" && !data.interval_days && !data.interval_mileage) {
+        this.message = "";
+        this.error = "Enter an interval in days, kilometers, or both.";
+        this.shadowRoot.querySelector(".notice")?.remove();
+        this.shadowRoot.querySelector("p.error:not(.validation-error)")?.remove();
+        form.querySelector(".validation-error")?.remove();
+        const error = document.createElement("p");
+        error.className = "error validation-error";
+        error.textContent = this.error;
+        form.prepend(error);
+        return;
+      }
       if (form.dataset.vehicleEdit) data.id = Number(form.dataset.vehicleEdit);
+      if (form.dataset.maintenanceEdit) data.id = Number(form.dataset.maintenanceEdit);
       if (form.dataset.resource === "expenses") {
         data.vehicle_id = Number(data.vehicle_id);
         data.tag_ids = [...form.querySelectorAll('input[name="tag_ids"]:checked')].map((input)=>Number(input.value));
       }
-      this.save(form.dataset.resource, data);
-      form.reset();
+      const saved = await this.save(form.dataset.resource, data);
+      if (saved) form.reset();
+    }));
+    this.shadowRoot.querySelectorAll('form[data-resource="maintenance"]').forEach((form) => form.addEventListener("input", () => {
+      form.querySelector(".validation-error")?.remove();
+      this.shadowRoot.querySelector(".notice")?.remove();
+      this.shadowRoot.querySelector("p.error:not(.validation-error)")?.remove();
+      if (this.error === "Enter an interval in days, kilometers, or both.") this.error = "";
+      this.message = "";
     }));
     this.shadowRoot.querySelectorAll("button[data-action]").forEach((button) => {
       button.addEventListener("click", (event) => this.handleClick(event));
@@ -226,12 +263,10 @@ class VehicleManagerPanel extends HTMLElement {
         await this.save("maintenance",{vehicle_id:id,type,interval_days,interval_mileage,note}); break;
       }
       case "edit-maintenance": {
-        const type=prompt("Maintenance type",maintenance.type); if(type===null)return;
-        const interval_days=prompt("Interval (days)",maintenance.interval_days||""); if(interval_days===null)return;
-        const interval_mileage=prompt("Interval (km)",maintenance.interval_mileage||""); if(interval_mileage===null)return;
-        const note=prompt("Note",maintenance.note||""); if(note===null)return;
-        await this.save("maintenance",{id,vehicle_id:maintenance.vehicle_id,type,interval_days,interval_mileage,note}); break;
+        this.editingMaintenanceId = this.editingMaintenanceId === id ? null : id;
+        this.render(); break;
       }
+      case "cancel-maintenance-edit": this.editingMaintenanceId = null; this.render(); break;
       case "complete-maintenance": await this.save("maintenance",{operation:"complete",id}); break;
       case "add-expense": await this.promptExpense(vehicle); break;
       case "edit-expense": await this.promptExpense(expense,true); break;

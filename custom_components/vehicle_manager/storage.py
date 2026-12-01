@@ -1,12 +1,12 @@
 """SQLite repository. Every mutation is committed atomically."""
 from __future__ import annotations
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from .models import clean_text, validate_year, validate_efficiency, validate_expense
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -37,8 +37,36 @@ class Repository:
                 db.execute("ALTER TABLE vehicles ADD COLUMN highway_efficiency_km_l REAL")
             db.execute(
                 "INSERT OR IGNORE INTO schema_version VALUES (?, ?)",
-                (SCHEMA_VERSION, now()),
+                (2, now()),
             )
+            if not db.execute("SELECT 1 FROM schema_version WHERE version=?", (SCHEMA_VERSION,)).fetchone():
+                from .models import maintenance_progress
+                for row in db.execute("SELECT * FROM maintenance WHERE last_completed_at IS NULL").fetchall():
+                    item = dict(row)
+                    next_due_at = row['next_due_at']
+                    next_due_mileage = row['next_due_mileage']
+                    if row['interval_days'] and next_due_at is None:
+                        baseline = datetime.fromisoformat(row['created_at']).date()
+                        next_due_at = (baseline + timedelta(days=row['interval_days'])).isoformat()
+                    if row['interval_mileage'] and next_due_mileage is None and row['last_completed_mileage'] is None:
+                        current = db.execute(
+                            "SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",
+                            (row['vehicle_id'],),
+                        ).fetchone()
+                        if current:
+                            next_due_mileage = current['mileage'] + row['interval_mileage']
+                    item['next_due_at'] = next_due_at
+                    item['next_due_mileage'] = next_due_mileage
+                    current = db.execute(
+                        "SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",
+                        (row['vehicle_id'],),
+                    ).fetchone()
+                    percentage, required = maintenance_progress(item, current['mileage'] if current else None)
+                    db.execute(
+                        "UPDATE maintenance SET next_due_at=?,next_due_mileage=?,percentage=?,required=? WHERE id=?",
+                        (next_due_at, next_due_mileage, percentage, int(required), row['id']),
+                    )
+                db.execute("INSERT INTO schema_version VALUES (?, ?)", (SCHEMA_VERSION, now()))
 
     def connect(self):
         db = sqlite3.connect(self.path)
@@ -99,20 +127,45 @@ class Repository:
         from .models import maintenance_progress
         latest=db.execute("SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",(vid,)).fetchone()
         for row in db.execute("SELECT * FROM maintenance WHERE vehicle_id=?",(vid,)).fetchall():
-            item=dict(row); pct,required=maintenance_progress(item,latest['mileage'] if latest else None)
+            item=dict(row)
+            if item['interval_mileage'] and item['next_due_mileage'] is None and item['last_completed_mileage'] is None and latest:
+                item['next_due_mileage']=latest['mileage']+item['interval_mileage']
+                db.execute("UPDATE maintenance SET next_due_mileage=? WHERE id=?",(item['next_due_mileage'],item['id']))
+            pct,required=maintenance_progress(item,latest['mileage'] if latest else None)
             db.execute("UPDATE maintenance SET percentage=?,required=?,updated_at=? WHERE id=?",(pct,int(required),now(),item['id']))
     def save_maintenance(self, data):
         vid=int(data['vehicle_id']); typ=clean_text(data.get('type'),'Maintenance type'); note=clean_text(data.get('note'),'Note',False)
         days=int(data['interval_days']) if data.get('interval_days') not in (None,'') else None; kms=int(data['interval_mileage']) if data.get('interval_mileage') not in (None,'') else None
         if days is None and kms is None: raise ValueError("Enter an interval in days, kilometers, or both.")
         if days is not None and days<=0 or kms is not None and kms<=0: raise ValueError("Maintenance intervals must be greater than zero.")
-        mid=data.get('id'); stamp=now()
+        mid=data.get('id'); stamp=now(); today=datetime.now().date()
         with self.connect() as db:
-            if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
+            vehicle=db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone()
+            if not vehicle: raise ValueError("Vehicle not found.")
+            current=db.execute("SELECT mileage FROM vehicle_mileage WHERE vehicle_id=? ORDER BY recorded_at DESC,id DESC LIMIT 1",(vid,)).fetchone()
             if mid:
-                if not db.execute("UPDATE maintenance SET type=?,note=?,interval_days=?,interval_mileage=?,updated_at=? WHERE id=? AND vehicle_id=?",(typ,note,days,kms,stamp,mid,vid)).rowcount: raise ValueError("Maintenance record not found.")
+                old=db.execute("SELECT * FROM maintenance WHERE id=? AND vehicle_id=?",(mid,vid)).fetchone()
+                if not old: raise ValueError("Maintenance record not found.")
+                old=dict(old)
+                if old['last_completed_at']:
+                    baseline_date=datetime.fromisoformat(old['last_completed_at']).date()
+                elif old['next_due_at'] and old['interval_days']:
+                    baseline_date=date.fromisoformat(old['next_due_at'][:10])-timedelta(days=old['interval_days'])
+                else:
+                    baseline_date=datetime.fromisoformat(old['created_at']).date()
+                if old['last_completed_mileage'] is not None:
+                    baseline_mileage=old['last_completed_mileage']
+                elif old['next_due_mileage'] is not None and old['interval_mileage']:
+                    baseline_mileage=old['next_due_mileage']-old['interval_mileage']
+                else:
+                    baseline_mileage=current['mileage'] if current else None
+                next_due_at=(baseline_date+timedelta(days=days)).isoformat() if days else None
+                next_due_mileage=baseline_mileage+kms if baseline_mileage is not None and kms else None
+                db.execute("UPDATE maintenance SET type=?,note=?,interval_days=?,interval_mileage=?,next_due_at=?,next_due_mileage=?,updated_at=? WHERE id=? AND vehicle_id=?",(typ,note,days,kms,next_due_at,next_due_mileage,stamp,mid,vid))
             else:
-                db.execute("INSERT INTO maintenance(vehicle_id,type,note,interval_days,interval_mileage,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",(vid,typ,note,days,kms,stamp,stamp))
+                next_due_at=(today+timedelta(days=days)).isoformat() if days else None
+                next_due_mileage=current['mileage']+kms if current and kms else None
+                db.execute("INSERT INTO maintenance(vehicle_id,type,note,interval_days,interval_mileage,next_due_at,next_due_mileage,percentage,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",(vid,typ,note,days,kms,next_due_at,next_due_mileage,0,stamp,stamp))
             self.recalculate(db,vid)
     def complete_maintenance(self, mid):
         with self.connect() as db:
