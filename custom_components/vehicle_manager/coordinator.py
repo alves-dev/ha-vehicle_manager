@@ -7,9 +7,15 @@ async def async_setup_coordinator(hass, repo):
     async def update():
         vehicles=await hass.async_add_executor_job(repo.vehicles)
         mileage_history=await hass.async_add_executor_job(repo.mileage_history)
-        from .models import mileage_averages
+        expense_summaries=await hass.async_add_executor_job(repo.expense_summary_by_vehicle)
+        from .models import annual_mileage, mileage_averages
         for vehicle in vehicles:
-            vehicle['mileage_averages']=mileage_averages(mileage_history.get(vehicle['id'], []))
+            readings = mileage_history.get(vehicle['id'], [])
+            vehicle['mileage_averages']=mileage_averages(readings)
+            vehicle['annual_mileage']=annual_mileage(readings)
+            vehicle['expense_summary']=expense_summaries.get(vehicle['id'], {
+                'total': 0, 'tagged_total': 0, 'untagged_total': 0, 'categories': []
+            })
         maintenance=await hass.async_add_executor_job(repo.maintenance)
         for item in maintenance:
             from .models import maintenance_progress

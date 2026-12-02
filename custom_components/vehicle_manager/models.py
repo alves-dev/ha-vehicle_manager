@@ -140,6 +140,61 @@ def mileage_averages(readings, as_of=None):
     }
 
 
+def annual_mileage(readings, as_of=None):
+    """Estimate distance driven in each calendar year from odometer readings."""
+    as_of = as_of or datetime.now(timezone.utc)
+    if as_of.tzinfo is None:
+        as_of = as_of.replace(tzinfo=timezone.utc)
+    as_of = as_of.astimezone(timezone.utc)
+    points = []
+    for item in readings:
+        try:
+            recorded = datetime.fromisoformat(item["recorded_at"])
+            mileage = float(item["mileage"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if recorded.tzinfo is None:
+            recorded = recorded.replace(tzinfo=timezone.utc)
+        recorded = recorded.astimezone(timezone.utc)
+        if recorded <= as_of:
+            points.append((recorded, mileage))
+    points.sort(key=lambda point: point[0])
+    if len(points) < 2 or any(b[1] < a[1] for a, b in zip(points, points[1:])):
+        return []
+
+    first_time, last_time = points[0][0], points[-1][0]
+
+    def at(instant):
+        before = next((point for point in reversed(points) if point[0] <= instant), None)
+        after = next((point for point in points if point[0] >= instant), None)
+        if before and after:
+            if before[0] == after[0]:
+                return before[1]
+            fraction = (instant - before[0]).total_seconds() / (after[0] - before[0]).total_seconds()
+            return before[1] + (after[1] - before[1]) * fraction
+        return before[1] if before else after[1] if after else None
+
+    result = []
+    for year in range(first_time.year, as_of.year + 1):
+        year_start = datetime(year, 1, 1, tzinfo=timezone.utc)
+        year_end = min(datetime(year + 1, 1, 1, tzinfo=timezone.utc), as_of)
+        covered_start = max(year_start, first_time)
+        covered_end = min(year_end, last_time)
+        if covered_end <= covered_start:
+            continue
+        start_mileage = at(covered_start)
+        end_mileage = at(covered_end)
+        if start_mileage is None or end_mileage is None or end_mileage < start_mileage:
+            continue
+        full_year = covered_start == year_start and covered_end == year_end and year_end > year_start
+        result.append({
+            "year": year,
+            "km": round(end_mileage - start_mileage),
+            "coverage": "full" if full_year else "partial",
+        })
+    return result
+
+
 def parse_datetime(value):
     if isinstance(value, datetime): return value
     if not isinstance(value, str): raise ValueError("Enter a valid date and time in ISO 8601 format.")

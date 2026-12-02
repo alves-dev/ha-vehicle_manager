@@ -1,5 +1,6 @@
 """Vehicle odometer, fuel economy, and distance-rate sensors."""
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from datetime import date
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfLength
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from .const import DOMAIN
@@ -15,6 +16,8 @@ METRICS = {
     "daily_city_fuel": ("Estimated City Fuel per Day", "L/day", "mdi:gas-station"),
     "weekly_city_fuel": ("Estimated City Fuel per Week", "L/week", "mdi:gas-station"),
     "monthly_city_fuel": ("Estimated City Fuel per Month", "L/month", "mdi:gas-station"),
+    "annual_mileage": ("Annual Mileage", "km", "mdi:chart-bar"),
+    "expenses_by_tag": ("Expenses by Category", "BRL", "mdi:chart-donut-variant"),
 }
 
 
@@ -53,7 +56,10 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"vehicle_{vehicle_id}_{metric}"
         self._attr_native_unit_of_measurement = unit
         self._attr_icon = icon
-        if metric not in ("mileage", "city_efficiency_km_l", "highway_efficiency_km_l"):
+        if metric == "expenses_by_tag":
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_state_class = SensorStateClass.TOTAL
+        elif metric not in ("mileage", "city_efficiency_km_l", "highway_efficiency_km_l"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
 
     @property
@@ -76,6 +82,15 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             return vehicle["current_mileage"]
         if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
             return vehicle.get(self.metric)
+        if self.metric == "annual_mileage":
+            current_year = date.today().year
+            current = next(
+                (item for item in vehicle.get("annual_mileage", []) if item["year"] == current_year),
+                None,
+            )
+            return current["km"] if current else None
+        if self.metric == "expenses_by_tag":
+            return vehicle.get("expense_summary", {}).get("total", 0)
         if self.metric.endswith("_city_fuel"):
             period = self.metric.removesuffix("_city_fuel")
             distance = vehicle.get("mileage_averages", {}).get(period)
@@ -104,6 +119,16 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             return attributes
         if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
             return {}
+        if self.metric == "annual_mileage":
+            return {"mileage_by_year": vehicle.get("annual_mileage", [])}
+        if self.metric == "expenses_by_tag":
+            summary = vehicle.get("expense_summary", {})
+            return {
+                "categories": summary.get("categories", []),
+                "tagged_total": summary.get("tagged_total", 0),
+                "untagged_total": summary.get("untagged_total", 0),
+                "percentage_basis": "sum_of_tag_totals",
+            }
         if self.metric.endswith("_city_fuel"):
             period = self.metric.removesuffix("_city_fuel")
             result = vehicle.get("mileage_averages", {}).get(period)

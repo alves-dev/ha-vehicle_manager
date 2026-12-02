@@ -257,6 +257,40 @@ class Repository:
         rows=self.all("SELECT e.*,v.brand,v.model,v.plate FROM expenses e JOIN vehicles v ON v.id=e.vehicle_id"+clause+" ORDER BY e.expense_date DESC,e.id DESC LIMIT 20 OFFSET ?",params+[(max(1,int(page))-1)*20])
         for row in rows: row['tags']=self.all("SELECT t.id,t.name FROM tags t JOIN expense_tags et ON et.tag_id=t.id WHERE et.expense_id=? ORDER BY t.name",(row['id'],))
         return {'items':rows,'total':count,'page':max(1,int(page)),'pages':(count+19)//20}
+    def expense_summary_by_vehicle(self):
+        """Return distinct expense totals and full per-tag totals per vehicle."""
+        from decimal import Decimal, ROUND_HALF_UP
+        summaries = {}
+        for row in self.all("SELECT vehicle_id,amount FROM expenses"):
+            item = summaries.setdefault(row['vehicle_id'], {
+                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+            })
+            item['total'] += Decimal(str(row['amount']))
+        for row in self.all("""SELECT e.vehicle_id,t.name,SUM(CAST(e.amount AS REAL)) total
+            FROM expenses e JOIN expense_tags et ON et.expense_id=e.id
+            JOIN tags t ON t.id=et.tag_id GROUP BY e.vehicle_id,t.id,t.name
+            ORDER BY e.vehicle_id,total DESC,t.name"""):
+            item = summaries.setdefault(row['vehicle_id'], {
+                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+            })
+            item['categories'].append({'tag': row['name'], 'total': Decimal(str(row['total']))})
+        untagged = self.all("""SELECT e.vehicle_id,SUM(CAST(e.amount AS REAL)) total FROM expenses e
+            WHERE NOT EXISTS (SELECT 1 FROM expense_tags et WHERE et.expense_id=e.id)
+            GROUP BY e.vehicle_id""")
+        for row in untagged:
+            item = summaries.setdefault(row['vehicle_id'], {
+                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+            })
+            item['untagged_total'] = Decimal(str(row['total']))
+        for item in summaries.values():
+            denominator = sum((row['total'] for row in item['categories']), Decimal('0'))
+            item['tagged_total'] = float(denominator.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            item['total'] = float(item['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            item['untagged_total'] = float(item['untagged_total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            for row in item['categories']:
+                row['percentage'] = float((row['total'] / denominator * 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)) if denominator else 0
+                row['total'] = float(row['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+        return summaries
     def save_expense(self,data):
         vid=int(data['vehicle_id']); value,day,desc,url=validate_expense(data.get('amount'),data.get('expense_date'),data.get('description'),data.get('reference_url')); tags=list(dict.fromkeys(int(x) for x in data.get('tag_ids',[]))); stamp=now()
         with self.connect() as db:

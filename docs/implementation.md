@@ -17,6 +17,8 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 - O consumo urbano e rodoviário é disponibilizado em sensores próprios (`km/L`), sem duplicação nos atributos do sensor de odômetro.
 - As médias são calculadas sobre janelas móveis de 6, 12 e 3 meses, respectivamente; datas de análise e de cobertura dos dados ficam nos atributos de cada sensor.
 - Sensores estimam o combustível urbano por dia, semana e mês dividindo cada média de distância pelo consumo urbano cadastrado (`km/L`); sem consumo urbano ou histórico suficiente, o estado fica desconhecido. Os atributos incluem a eficiência usada e o período de análise.
+- O sensor `Annual Mileage` expõe no estado a quilometragem estimada do ano corrente e, no atributo `mileage_by_year`, uma lista com `year`, `km` e `coverage` (`full` ou `partial`) para cada ano calculável. Os limites anuais são interpolados entre leituras reais; os anos sem cobertura suficiente são omitidos.
+- O sensor `Expenses by Category` expõe no estado o total distinto dos custos do veículo (`BRL`) e, nos atributos, cada tag com `tag`, `total` e `percentage`. O percentual é calculado sobre a soma dos totais por tag; custos sem tag aparecem em `untagged_total`. Como um custo pode ter várias tags, os totais por tag podem somar mais que o total do estado, conforme a regra de agregação da SDD.
 - Manutenções começam com linha de base na data e quilometragem atuais. A primeira leitura de odômetro preenche o alvo por km que ainda não podia ser calculado; editar intervalos recalcula os alvos a partir da linha de base, sem marcar a manutenção como concluída.
 
 ## API do painel
