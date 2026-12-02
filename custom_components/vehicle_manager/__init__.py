@@ -6,6 +6,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant
+import homeassistant.helpers.config_validation as cv
 from .panel import async_register_panel
 from .api import VehicleManagerAPI
 from .const import DOMAIN, PLATFORMS, DATA_DIR, DB_FILE, PANEL_URL, FRONTEND_DIR, BRAND_DIR
@@ -14,6 +15,7 @@ from .storage import Repository
 from .registry import async_cleanup_orphan_registry_entries
 
 _LOGGER=logging.getLogger(__name__)
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.http.register_view(VehicleManagerAPI)

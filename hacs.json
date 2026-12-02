@@ -1,6 +1,5 @@
 {
   "name": "Vehicle Manager",
   "homeassistant": "2024.1.0",
-  "render_readme": true,
-  "domains": ["vehicle_manager"]
+  "render_readme": true
 }

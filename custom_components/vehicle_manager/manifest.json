@@ -11,6 +11,8 @@
   "requirements": [],
   "version": "2026.12.0",
   "dependencies": [
+    "http",
     "panel_custom"
-  ]
+  ],
+  "issue_tracker": "https://github.com/alves-dev/ha-vehicle_manager/issues"
 }
