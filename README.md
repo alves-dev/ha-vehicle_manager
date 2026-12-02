@@ -6,15 +6,16 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alves-dev&repository=ha-vehicle_manager&category=integration)
 
-[![Quality Gate](https://sonar.alves-dev.com/api/project_badges/measure?project=ha-vehicle_manager&metric=alert_status)](https://sonar.alves-dev.com/dashboard?id=ha-vehicle_manager)
-[![Coverage](https://sonar.alves-dev.com/api/project_badges/measure?project=ha-vehicle_manager&metric=coverage)](https://sonar.alves-dev.com/dashboard?id=ha-vehicle_manager)
+[![Quality Gate](https://sonar.alves-dev.com/api/project_badges/measure?project=ha-vehicle-manager&metric=alert_status)](https://sonar.alves-dev.com/dashboard?id=ha-vehicle-manager)
+[![Coverage](https://sonar.alves-dev.com/api/project_badges/measure?project=ha-vehicle-manager&metric=coverage)](https://sonar.alves-dev.com/dashboard?id=ha-vehicle-manager)
 
 Integração local para manter veículos, quilometragem, manutenções, custos e tags no Home Assistant. Os dados ficam em SQLite no diretório de configuração e são incluídos nos backups normais do Home Assistant.
 
 ## Recursos
 
 - Painel no menu lateral para veículos, quilometragem, manutenções, custos e tags.
-- Sensor de quilometragem e sensor binário de manutenção para cada veículo.
+- Sensores de quilometragem atual e anual, médias diárias, semanais e mensais, consumo urbano estimado e gastos por categoria.
+- Sensor binário de manutenção para cada veículo.
 - Serviço `vehicle_manager.update_mileage` para registrar leituras e automações.
 - Cadastro de vários veículos, código FIPE manual, custos em BRL e tags múltiplas.
 - Sem consulta externa, scraping ou criação automática de dashboards.
@@ -26,6 +27,10 @@ Vehicle Manager está disponível como Marketplace custom repository e ainda nã
 ## Instalação
 
 Adicione `alves-dev/ha-vehicle_manager` como repositório personalizado de integração no HACS e instale **Vehicle Manager**. Reinicie o Home Assistant e adicione a integração em **Configurações → Dispositivos e serviços → Adicionar integração**. Só é permitido um Config Entry global.
+
+### Instalação manual
+
+Baixe ou clone este repositório e copie `custom_components/vehicle_manager` para `<config>/custom_components/vehicle_manager`, criando a pasta `custom_components` se necessário. Reinicie o Home Assistant e adicione **Vehicle Manager** em **Configurações → Dispositivos e serviços → Adicionar integração**.
 
 ## Uso
 
