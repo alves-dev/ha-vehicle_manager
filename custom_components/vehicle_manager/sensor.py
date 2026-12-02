@@ -12,6 +12,9 @@ METRICS = {
     "weekly_average": ("Average Distance per Week", "km/week", "mdi:calendar-week"),
     "monthly_average": ("Average Distance per Month", "km/month", "mdi:calendar-month"),
     "daily_average": ("Average Distance per Day", "km/day", "mdi:calendar-today"),
+    "daily_city_fuel": ("Estimated City Fuel per Day", "L/day", "mdi:gas-station"),
+    "weekly_city_fuel": ("Estimated City Fuel per Week", "L/week", "mdi:gas-station"),
+    "monthly_city_fuel": ("Estimated City Fuel per Month", "L/month", "mdi:gas-station"),
 }
 
 
@@ -73,6 +76,13 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             return vehicle["current_mileage"]
         if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
             return vehicle.get(self.metric)
+        if self.metric.endswith("_city_fuel"):
+            period = self.metric.removesuffix("_city_fuel")
+            distance = vehicle.get("mileage_averages", {}).get(period)
+            efficiency = vehicle.get("city_efficiency_km_l")
+            if not distance or distance.get("value") is None or not efficiency:
+                return None
+            return round(distance["value"] / efficiency, 2)
         key = self.metric.removesuffix("_average")
         result = vehicle.get("mileage_averages", {}).get(key)
         return result["value"] if result and result["value"] is not None else None
@@ -94,6 +104,15 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             return attributes
         if self.metric in ("city_efficiency_km_l", "highway_efficiency_km_l"):
             return {}
+        if self.metric.endswith("_city_fuel"):
+            period = self.metric.removesuffix("_city_fuel")
+            result = vehicle.get("mileage_averages", {}).get(period)
+            attributes = {"city_efficiency_km_l": vehicle.get("city_efficiency_km_l")}
+            if result:
+                attributes.update({key: value for key, value in result.items() if key != "value"})
+            else:
+                attributes["status"] = "Insufficient odometer history"
+            return attributes
         key = self.metric.removesuffix("_average")
         result = vehicle.get("mileage_averages", {}).get(key)
         if not result:
