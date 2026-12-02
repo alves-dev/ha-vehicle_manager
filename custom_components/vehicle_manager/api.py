@@ -1,9 +1,12 @@
 """Authenticated HTTP API used by the custom panel."""
 from __future__ import annotations
-from homeassistant.components.http import HomeAssistantView
+
 import sqlite3
-from homeassistant.exceptions import HomeAssistantError
+
+from homeassistant.components.http import HomeAssistantView
+
 from .registry import async_cleanup_orphan_registry_entries
+
 
 class VehicleManagerAPI(HomeAssistantView):
     url = "/api/vehicle_manager/{resource}"

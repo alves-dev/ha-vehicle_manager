@@ -1,8 +1,10 @@
 """Keep Home Assistant entity/device registry aligned with SQLite vehicles."""
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+
 from .const import DOMAIN
 from .models import vehicle_id_from_unique_id
+
 
 async def async_cleanup_orphan_registry_entries(hass, repo, config_entry_id: str) -> None:
     """Remove per-vehicle entities and devices whose vehicle was physically deleted."""

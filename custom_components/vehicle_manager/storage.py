@@ -1,10 +1,12 @@
 """SQLite repository. Every mutation is committed atomically."""
 from __future__ import annotations
+
 import sqlite3
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from .models import clean_text, validate_year, validate_efficiency, validate_expense
+
+from .models import clean_text, validate_efficiency, validate_expense, validate_year
 
 SCHEMA_VERSION = 3
 
@@ -20,7 +22,7 @@ CREATE INDEX IF NOT EXISTS idx_mileage_vehicle_time ON vehicle_mileage(vehicle_i
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date DESC, id DESC);
 """
 
-def now(): return datetime.now(timezone.utc).isoformat()
+def now(): return datetime.now(UTC).isoformat()
 
 class Repository:
     def __init__(self, path: Path):
@@ -72,8 +74,8 @@ class Repository:
     def _recorded_at_key(value):
         recorded = datetime.fromisoformat(value)
         if recorded.tzinfo is None:
-            recorded = recorded.replace(tzinfo=timezone.utc)
-        return recorded.astimezone(timezone.utc)
+            recorded = recorded.replace(tzinfo=UTC)
+        return recorded.astimezone(UTC)
 
     @classmethod
     def _latest_mileage_from_db(cls, db, vehicle_id):
@@ -138,7 +140,7 @@ class Repository:
         try: mileage=int(mileage)
         except (ValueError,TypeError) as err: raise ValueError("Mileage must be a non-negative integer.") from err
         if mileage<0: raise ValueError("Mileage must be a non-negative integer.")
-        recorded=datetime.now(timezone.utc)
+        recorded=datetime.now(UTC)
         requested_time=self._recorded_at_key(recorded.isoformat())
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
@@ -259,11 +261,11 @@ class Repository:
         return {'items':rows,'total':count,'page':max(1,int(page)),'pages':(count+19)//20}
     def expense_summary_by_vehicle(self):
         """Return distinct expense totals and full per-tag totals per vehicle."""
-        from decimal import Decimal, ROUND_HALF_UP
+        from decimal import ROUND_HALF_UP
         summaries = {}
         for row in self.all("SELECT vehicle_id,amount FROM expenses"):
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['total'] += Decimal(str(row['amount']))
         for row in self.all("""SELECT e.vehicle_id,t.name,SUM(CAST(e.amount AS REAL)) total
@@ -271,7 +273,7 @@ class Repository:
             JOIN tags t ON t.id=et.tag_id GROUP BY e.vehicle_id,t.id,t.name
             ORDER BY e.vehicle_id,total DESC,t.name"""):
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['categories'].append({'tag': row['name'], 'total': Decimal(str(row['total']))})
         untagged = self.all("""SELECT e.vehicle_id,SUM(CAST(e.amount AS REAL)) total FROM expenses e
@@ -279,11 +281,11 @@ class Repository:
             GROUP BY e.vehicle_id""")
         for row in untagged:
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['untagged_total'] = Decimal(str(row['total']))
         for item in summaries.values():
-            denominator = sum((row['total'] for row in item['categories']), Decimal('0'))
+            denominator = sum((row['total'] for row in item['categories']), Decimal(0))
             item['tagged_total'] = float(denominator.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['total'] = float(item['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['untagged_total'] = float(item['untagged_total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))

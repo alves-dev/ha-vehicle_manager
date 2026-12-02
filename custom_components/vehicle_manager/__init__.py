@@ -1,18 +1,21 @@
 """Vehicle Manager integration setup."""
 from __future__ import annotations
+
 import logging
 from pathlib import Path
-from homeassistant.config_entries import ConfigEntry
+
+import homeassistant.helpers.config_validation as cv
 from homeassistant.components import frontend
 from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-import homeassistant.helpers.config_validation as cv
-from .panel import async_register_panel
+
 from .api import VehicleManagerAPI
-from .const import DOMAIN, PLATFORMS, DATA_DIR, DB_FILE, PANEL_URL, FRONTEND_DIR, BRAND_DIR
+from .const import BRAND_DIR, DATA_DIR, DB_FILE, DOMAIN, FRONTEND_DIR, PANEL_URL, PLATFORMS
 from .coordinator import async_setup_coordinator
-from .storage import Repository
+from .panel import async_register_panel
 from .registry import async_cleanup_orphan_registry_entries
+from .storage import Repository
 
 _LOGGER=logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)

@@ -1,7 +1,7 @@
-from datetime import date, datetime, timedelta
 import importlib.util
-from pathlib import Path
 import unittest
+from datetime import date, datetime, timedelta
+from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location(
     "vehicle_manager_models",

@@ -1,10 +1,11 @@
 """Vehicle odometer, fuel economy, and distance-rate sensors."""
 from datetime import date
+
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import UnitOfLength
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import DOMAIN
 
+from .const import DOMAIN
 
 METRICS = {
     "mileage": ("Mileage", UnitOfLength.KILOMETERS, "mdi:counter"),

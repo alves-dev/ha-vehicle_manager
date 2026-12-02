@@ -1,6 +1,7 @@
 """Register the authenticated Vehicle Manager panel."""
 from homeassistant.components import panel_custom
 from homeassistant.core import HomeAssistant
+
 from .const import PANEL_ICON, PANEL_TITLE, PANEL_URL
 
 PANEL_VERSION = "2026.12.0-10"

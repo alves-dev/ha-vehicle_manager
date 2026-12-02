@@ -1,7 +1,10 @@
 """Loads the domain state for entities and panel refreshes."""
 import logging
+
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
+
 from .const import DOMAIN
+
 
 async def async_setup_coordinator(hass, repo):
     async def update():
