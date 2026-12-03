@@ -2,6 +2,16 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.4] - 2026-12-03
+
+### Added
+
+- Added gasoline and ethanol price history, a service to record prices, and integration-wide latest-price sensors grouped under a Fuel Prices child device.
+
+### Changed
+
+- Raised the next release's minimum to Home Assistant 2026.9 and Python 3.14.2 for native child-device support.
+
 ## [2026.12.3] - 2026-12-03
 
 ### Added

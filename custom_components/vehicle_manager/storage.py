@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .models import clean_text, validate_efficiency, validate_expense, validate_year
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
@@ -16,10 +16,12 @@ CREATE TABLE IF NOT EXISTS vehicles(id INTEGER PRIMARY KEY AUTOINCREMENT, brand 
 CREATE TABLE IF NOT EXISTS vehicle_mileage(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, mileage INTEGER NOT NULL CHECK(mileage >= 0), recorded_at TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS maintenance(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, type TEXT NOT NULL, note TEXT, interval_days INTEGER, interval_mileage INTEGER, last_completed_at TEXT, last_completed_mileage INTEGER, next_due_at TEXT, next_due_mileage INTEGER, percentage REAL, required INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK(interval_days IS NOT NULL OR interval_mileage IS NOT NULL));
 CREATE TABLE IF NOT EXISTS maintenance_history(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, maintenance_id INTEGER REFERENCES maintenance(id) ON DELETE SET NULL, name TEXT NOT NULL, completed_at TEXT NOT NULL, description TEXT, mileage INTEGER, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fuel_prices(id INTEGER PRIMARY KEY AUTOINCREMENT, fuel_type TEXT NOT NULL CHECK(fuel_type IN ('gasoline','ethanol')), price NUMERIC NOT NULL CHECK(price > 0), recorded_at TEXT NOT NULL, source TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, expense_date TEXT NOT NULL, amount NUMERIC NOT NULL, description TEXT NOT NULL, reference_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expense_tags(expense_id INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE RESTRICT, PRIMARY KEY(expense_id, tag_id));
 CREATE INDEX IF NOT EXISTS idx_mileage_vehicle_time ON vehicle_mileage(vehicle_id, recorded_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_fuel_prices_type_date ON fuel_prices(fuel_type, recorded_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date DESC, id DESC);
 """
 
@@ -128,6 +130,44 @@ class Repository:
                 'mileage': row['mileage'], 'recorded_at': row['recorded_at']
             })
         return history
+    def latest_fuel_prices(self):
+        latest = {"gasoline": None, "ethanol": None}
+        rows = self.all("""SELECT p.* FROM fuel_prices p WHERE p.id=(
+            SELECT q.id FROM fuel_prices q WHERE q.fuel_type=p.fuel_type
+            ORDER BY q.recorded_at DESC,q.id DESC LIMIT 1
+        )""")
+        for row in rows:
+            row['price'] = float(row['price'])
+            latest[row['fuel_type']] = row
+        return latest
+    def add_fuel_price(self, data):
+        fuel_type = data.get('fuel_type')
+        if fuel_type not in ('gasoline', 'ethanol'):
+            raise ValueError("Fuel type must be gasoline or ethanol.")
+        try:
+            price = Decimal(str(data.get('price')))
+        except (InvalidOperation, TypeError, ValueError) as err:
+            raise ValueError("Enter a valid fuel price.") from err
+        if not price.is_finite() or price <= 0:
+            raise ValueError("Fuel price must be greater than zero.")
+        try:
+            price = price.quantize(Decimal('0.001'))
+        except InvalidOperation as err:
+            raise ValueError("Enter a valid fuel price.") from err
+        try:
+            recorded_at = date.fromisoformat(str(data.get('recorded_at')))
+        except (TypeError, ValueError) as err:
+            raise ValueError("Enter a valid fuel price date.") from err
+        if recorded_at > date.today():
+            raise ValueError("Fuel price date cannot be in the future.")
+        source = clean_text(data.get('source'), 'Source', False)
+        stamp = now()
+        with self.connect() as db:
+            cursor = db.execute(
+                "INSERT INTO fuel_prices(fuel_type,price,recorded_at,source,created_at) VALUES(?,?,?,?,?)",
+                (fuel_type, str(price), recorded_at.isoformat(), source, stamp),
+            )
+            return cursor.lastrowid
     def add_vehicle(self, data):
         brand=clean_text(data.get('brand'),'Brand'); model=clean_text(data.get('model'),'Model'); plate=clean_text(data.get('plate'),'License plate'); year=validate_year(data.get('year')); fipe=clean_text(data.get('fipe_code'),'FIPE code',False)
         city=validate_efficiency(data.get('city_efficiency_km_l'),'City fuel economy'); highway=validate_efficiency(data.get('highway_efficiency_km_l'),'Highway fuel economy'); stamp=now()

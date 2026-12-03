@@ -5,6 +5,7 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 ## Decisões para a primeira versão
 
 - Serviço público: `vehicle_manager.update_mileage`, alinhado ao domínio técnico da integração.
+- Serviço público `vehicle_manager.record_fuel_price` registra preços de gasolina ou etanol em BRL/L, com data e origem opcional. A integração mantém histórico e expõe `Gasoline Price` e `Ethanol Price` como sensores globais no dispositivo filho `Fuel Prices`, sob o dispositivo de serviço `Vehicle Manager`; cada sensor informa a data e a origem do último preço.
 - Um custo pode não ter tags, pois o esquema da SDD não exige vínculo. Quando há várias tags, qualquer conflito de veículo + data + tag rejeita o lançamento inteiro.
 - IDs inteiros estáveis do banco definem `unique_id` das entidades; mudanças de marca/modelo não criam novas entidades.
 - Ano aceito entre 1886 e dois anos além do ano corrente.
@@ -12,7 +13,7 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 - A aba Mileage lista o histórico por veículo e permite excluir somente a leitura mais recente. A exclusão restaura a quilometragem anterior e recalcula médias e manutenção; uma manutenção concluída cuja linha de base coincidia com a leitura removida é rebased para a leitura anterior.
 - A limpeza do registro de entidades reconhece IDs com sufixos de tamanho variável, incluindo os sensores de consumo e médias.
 - Leituras retroativas são recusadas; se dados históricos já tiverem regressão de quilometragem na janela, os sensores de média ficam `unknown` e indicam o histórico inconsistente.
-- Migrations são aditivas e versionadas em `schema_version`; a versão 1 cria o schema inicial, a versão 2 adiciona os consumos opcionais em cidade/rodovia (`km/L`), a versão 3 preenche as linhas de base de manutenções ainda não concluídas e a versão 4 cria o histórico, importando a conclusão mais recente conhecida de cada lembrete.
+- Migrations são aditivas e versionadas em `schema_version`; a versão 1 cria o schema inicial, a versão 2 adiciona os consumos opcionais em cidade/rodovia (`km/L`), a versão 3 preenche as linhas de base de manutenções ainda não concluídas, a versão 4 cria o histórico de manutenções e a versão 5 cria o histórico de preços de combustível.
 - O painel e os nomes/atributos exibidos pelas entidades usam inglês. O painel mostra marca, versão e adapta o logo ao tema do Home Assistant.
 - O consumo urbano e rodoviário é disponibilizado em sensores próprios (`km/L`), sem duplicação nos atributos do sensor de odômetro.
 - As médias são calculadas sobre janelas móveis de 6, 12 e 3 meses, respectivamente; datas de análise e de cobertura dos dados ficam nos atributos de cada sensor.

@@ -1,7 +1,7 @@
 # Vehicle Manager
 
-![Version](https://img.shields.io/badge/Version-2026.12.3-41BDF5?style=flat-square)
-![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-41BDF5?logo=homeassistant)
+![Version](https://img.shields.io/badge/Version-2026.12.4-41BDF5?style=flat-square)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2026.9%2B-41BDF5?logo=homeassistant)
 ![Marketplace](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BC9C?style=flat-square)
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=alves-dev&repository=ha-vehicle_manager&category=integration)

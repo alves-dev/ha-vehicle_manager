@@ -1,6 +1,6 @@
 # Desenvolvimento
 
-Requer Python 3.12+ e Home Assistant instalado para execução da integração. A lógica pura de domínio fica em `models.py`; persistência em `storage.py`.
+Requer Python 3.14.2+ e Home Assistant 2026.9+ para execução da integração. A lógica pura de domínio fica em `models.py`; persistência em `storage.py`.
 
 ## Verificações locais
 

@@ -25,6 +25,10 @@ METRICS = {
 async def async_setup_entry(hass, entry, async_add_entities):
     state = hass.data[DOMAIN][entry.entry_id]
     known = set()
+    async_add_entities([
+        FuelPriceSensor(state["coordinator"], fuel_type, state["fuel_price_device_info"])
+        for fuel_type in ("gasoline", "ethanol")
+    ])
 
     def add_missing():
         entities = []
@@ -153,4 +157,35 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             "name": f"{vehicle['brand']} {vehicle['model']}" if vehicle else f"Vehicle {self.vehicle_id}",
             "manufacturer": vehicle["brand"] if vehicle else None,
             "model": vehicle["model"] if vehicle else None,
+        }
+
+
+class FuelPriceSensor(CoordinatorEntity, SensorEntity):
+    """Expose the latest integration-wide price for one fuel type."""
+
+    _attr_has_entity_name = True
+    _attr_native_unit_of_measurement = "BRL/L"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_icon = "mdi:gas-station"
+
+    def __init__(self, coordinator, fuel_type, device_info):
+        super().__init__(coordinator)
+        self.fuel_type = fuel_type
+        self._attr_device_info = device_info
+        self._attr_unique_id = f"fuel_price_{fuel_type}"
+        self._attr_name = "Gasoline Price" if fuel_type == "gasoline" else "Ethanol Price"
+
+    @property
+    def native_value(self):
+        latest = self.coordinator.data["fuel_prices"].get(self.fuel_type)
+        return latest["price"] if latest else None
+
+    @property
+    def extra_state_attributes(self):
+        latest = self.coordinator.data["fuel_prices"].get(self.fuel_type)
+        if not latest:
+            return {}
+        return {
+            "recorded_at": latest["recorded_at"],
+            "source": latest["source"],
         }
