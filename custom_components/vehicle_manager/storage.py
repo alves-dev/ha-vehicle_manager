@@ -376,13 +376,16 @@ class Repository:
         vid=int(data['vehicle_id']); value,day,desc,url=validate_expense(data.get('amount'),data.get('expense_date'),data.get('description'),data.get('reference_url')); tags=list(dict.fromkeys(int(x) for x in data.get('tag_ids',[]))); stamp=now()
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
-            if not tags: pass
             existing=db.execute("SELECT id FROM expenses WHERE id=?",(data.get('id'),)).fetchone() if data.get('id') else None
             if data.get('id') and not existing: raise ValueError("Expense not found.")
             for tid in tags:
                 if not db.execute("SELECT 1 FROM tags WHERE id=?",(tid,)).fetchone(): raise ValueError("Tag not found.")
-                conflict=db.execute("SELECT e.id FROM expenses e JOIN expense_tags et ON et.expense_id=e.id WHERE e.vehicle_id=? AND e.expense_date=? AND et.tag_id=? AND e.id!=COALESCE(?,0)",(vid,day,tid,data.get('id'))).fetchone()
-                if conflict: raise ValueError(f"An expense already exists for this vehicle, date, and tag (tag {tid}).")
+            conflict=db.execute(
+                "SELECT id FROM expenses WHERE vehicle_id=? AND expense_date=? AND amount=? AND id!=COALESCE(?,0)",
+                (vid,day,str(value),data.get('id')),
+            ).fetchone()
+            if conflict:
+                raise ValueError("An expense with the same vehicle, date, and amount already exists.")
             if data.get('id'):
                 eid=int(data['id']); db.execute("UPDATE expenses SET vehicle_id=?,expense_date=?,amount=?,description=?,reference_url=?,updated_at=? WHERE id=?",(vid,day,str(value),desc,url,stamp,eid)); db.execute("DELETE FROM expense_tags WHERE expense_id=?",(eid,))
             else:

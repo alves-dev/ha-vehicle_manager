@@ -6,7 +6,7 @@ O domínio de dados vive no `Repository` SQLite. O painel autenticado usa a API 
 
 - Serviço público: `vehicle_manager.update_mileage`, alinhado ao domínio técnico da integração.
 - Serviço público `vehicle_manager.record_fuel_price` registra preços de gasolina ou etanol em BRL/L, com data e origem opcional. A integração mantém histórico e expõe `Gasoline Price` e `Ethanol Price` como sensores globais no dispositivo filho `Fuel Prices`, sob o dispositivo de serviço `Vehicle Manager`; cada sensor informa a data e a origem do último preço.
-- Um custo pode não ter tags, pois o esquema da SDD não exige vínculo. Quando há várias tags, qualquer conflito de veículo + data + tag rejeita o lançamento inteiro.
+- Um custo pode não ter tags, pois o esquema da SDD não exige vínculo. Para evitar duplicidades, a integração rejeita outro custo com o mesmo veículo, data e valor; as tags não participam dessa comparação.
 - IDs inteiros estáveis do banco definem `unique_id` das entidades; mudanças de marca/modelo não criam novas entidades.
 - Ano aceito entre 1886 e dois anos além do ano corrente.
 - O serviço `update_mileage` recebe veículo e quilometragem; a integração grava automaticamente a data/hora UTC da chamada. Leituras retroativas não são aceitas pela interface pública e valores menores são recusados. O timestamp existente no banco continua sendo usado para ordenar o histórico e as médias.
