@@ -1,11 +1,11 @@
 {
   "domain": "vehicle_manager",
   "name": "Vehicle Manager",
-  "codeowners": [
-    "@alves-dev"
-  ],
   "categories": [
     "vehicles_transport.cars_evs"
+  ],
+  "codeowners": [
+    "@alves-dev"
   ],
   "config_flow": true,
   "dependencies": [
