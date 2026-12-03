@@ -4,6 +4,9 @@
   "codeowners": [
     "@alves-dev"
   ],
+  "categories": [
+    "vehicles_transport.cars_evs"
+  ],
   "config_flow": true,
   "dependencies": [
     "http",

@@ -10,7 +10,7 @@ All user-relevant changes are documented in this file.
 
 ### Changed
 
-- Raised the next release's minimum to Home Assistant 2026.9 and Python 3.14.2 for native child-device support.
+- Raised the minimum supported runtime to Home Assistant 2026.9 and Python 3.14.2 for native child-device support.
 
 ## [2026.12.3] - 2026-12-03
 

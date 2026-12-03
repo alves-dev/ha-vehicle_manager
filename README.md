@@ -14,7 +14,9 @@ Integração local para manter veículos, quilometragem, manutenções, custos e
 ## Recursos
 
 - Painel no menu lateral para veículos, quilometragem, manutenções, custos e tags.
+- Histórico de manutenção, com registro automático ao concluir lembretes e lançamentos manuais.
 - Sensores de quilometragem atual e anual, médias diárias, semanais e mensais, consumo urbano estimado e gastos por categoria.
+- Registro de preços de gasolina e etanol pelo serviço `vehicle_manager.record_fuel_price`, com sensores globais para o último preço de cada combustível.
 - Sensor binário de manutenção para cada veículo.
 - Serviço `vehicle_manager.update_mileage` para registrar leituras e automações.
 - Cadastro de vários veículos, código FIPE manual, custos em BRL e tags múltiplas.
@@ -26,11 +28,15 @@ Vehicle Manager está disponível como Marketplace custom repository e ainda nã
 
 ## Instalação
 
-Adicione `alves-dev/ha-vehicle_manager` como repositório personalizado de integração no HACS e instale **Vehicle Manager**. Reinicie o Home Assistant e adicione a integração em **Configurações → Dispositivos e serviços → Adicionar integração**. Só é permitido um Config Entry global.
+Na tela do Marketplace do Home Assistant, adicione `https://github.com/alves-dev/ha-vehicle_manager` como repositório personalizado do tipo **Integration** e instale **Vehicle Manager**. Reinicie o Home Assistant e adicione a integração em **Configurações → Dispositivos e serviços → Adicionar integração**. Só é permitido um Config Entry global.
+
+<!-- ha-marketplace:exclude-start -->
+Para Home Assistant 2026.9 e 2026.10, adicione `alves-dev/ha-vehicle_manager` como repositório personalizado do tipo **Integration** no HACS. Reinicie o Home Assistant e adicione **Vehicle Manager** em **Configurações → Dispositivos e serviços → Adicionar integração**.
 
 ### Instalação manual
 
 Baixe ou clone este repositório e copie `custom_components/vehicle_manager` para `<config>/custom_components/vehicle_manager`, criando a pasta `custom_components` se necessário. Reinicie o Home Assistant e adicione **Vehicle Manager** em **Configurações → Dispositivos e serviços → Adicionar integração**.
+<!-- ha-marketplace:exclude-end -->
 
 ## Uso
 
@@ -44,6 +50,8 @@ data:
 ```
 
 O horário do registro é definido pela integração no momento da chamada. Leituras abaixo da atual são rejeitadas. A aba **Mileage** lista os registros e permite excluir somente o mais recente para corrigir um erro. Use as entidades `sensor.*_mileage` e `binary_sensor.*_maintenance` nos dashboards nativos.
+
+Registre preços de combustível com o serviço `vehicle_manager.record_fuel_price`. Informe `fuel_type` como `gasoline` ou `ethanol`, o preço por litro, a data e, opcionalmente, a origem. Os sensores **Gasoline Price** e **Ethanol Price** mostram o último preço e disponibilizam data e origem nos atributos.
 
 ## Documentação técnica
 

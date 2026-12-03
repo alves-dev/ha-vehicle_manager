@@ -100,7 +100,7 @@ class MaintenanceStorageTests(unittest.TestCase):
                 ) VALUES(?,?,?,?,?,?)""",
                 (self.vehicle_id, "Legacy service", 10, 1000, created_at, created_at),
             ).lastrowid
-            db.execute("DELETE FROM schema_version WHERE version=3")
+            db.execute("DELETE FROM schema_version WHERE version>=3")
 
         Repository(Path(self.repo.path))
         migrated = next(item for item in self.repo.maintenance() if item["id"] == maintenance_id)
