@@ -18,6 +18,7 @@ class VehicleManagerAPI(HomeAssistantView):
         query=request.query
         if resource == "vehicles": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.vehicles)})
         if resource == "maintenance": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.maintenance)})
+        if resource == "maintenance_history": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.maintenance_history)})
         if resource == "tags": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.tags)})
         if resource == "mileage":
             try:
@@ -58,6 +59,8 @@ class VehicleManagerAPI(HomeAssistantView):
             elif resource=='maintenance':
                 if operation=='complete': await hass.async_add_executor_job(repo.complete_maintenance,vid)
                 else: await hass.async_add_executor_job(repo.save_maintenance,data)
+            elif resource=='maintenance_history':
+                await hass.async_add_executor_job(repo.save_maintenance_history,data)
             elif resource=='tags':
                 if operation=='delete': await hass.async_add_executor_job(repo.delete_tag,vid)
                 else: await hass.async_add_executor_job(repo.save_tag,data)

@@ -8,6 +8,7 @@ class VehicleManagerPanel extends HTMLElement {
     this.mileageReadings = [];
     this.selectedMileageVehicleId = null;
     this.maintenance = [];
+    this.maintenanceHistory = [];
     this.tags = [];
     this.expenses = {items: [], pages: 1};
     this.year = new Date().getFullYear();
@@ -67,8 +68,8 @@ class VehicleManagerPanel extends HTMLElement {
 
   async load() {
     try {
-      [this.vehicles, this.maintenance, this.tags] = await Promise.all(
-        ["vehicles","maintenance","tags"].map(async (resource) => (await this.api(resource)).items),
+      [this.vehicles, this.maintenance, this.tags, this.maintenanceHistory] = await Promise.all(
+        ["vehicles","maintenance","tags","maintenance_history"].map(async (resource) => (await this.api(resource)).items),
       );
       if (!this.vehicles.some((vehicle) => vehicle.id === this.selectedMileageVehicleId)) {
         this.selectedMileageVehicleId = this.vehicles[0]?.id ?? null;
@@ -150,7 +151,7 @@ class VehicleManagerPanel extends HTMLElement {
 
   maintenanceView() {
     const options = this.vehicles.map((v) => `<option value="${v.id}">${escapeHTML(v.brand)} ${escapeHTML(v.model)} — ${escapeHTML(v.plate)}</option>`).join("");
-    return `<article><h3>Add maintenance</h3>${this.form("maintenance", `
+    return `<article><h3>Add maintenance reminder</h3>${this.form("maintenance", `
       <label>Vehicle<select name="vehicle_id" required>${options}</select></label>
       <label>Type<input name="type" required></label><label>Interval (days)<input name="interval_days" type="number" min="1" step="1"></label>
       <label>Interval (km)<input name="interval_mileage" type="number" min="1" step="1"></label><label>Note<input name="note"></label>
@@ -159,7 +160,18 @@ class VehicleManagerPanel extends HTMLElement {
       <p>Progress: ${m.percentage == null ? "—" : `${Math.round(m.percentage)}%`}${m.required ? " · due" : ""}</p>
       <p>Next due: ${escapeHTML(m.next_due_at || "—")} · ${m.next_due_mileage ?? "—"} km</p>
       <div class="actions"><button class="secondary" data-action="edit-maintenance" data-id="${m.id}">Edit</button>
-      <button data-action="complete-maintenance" data-id="${m.id}">Mark complete</button></div>`}</article>`).join("")}</div>`;
+      <button data-action="complete-maintenance" data-id="${m.id}">Mark complete</button></div>`}</article>`).join("")}</div>
+      <article><h3>Log completed maintenance</h3>${this.form("maintenance_history", `
+        <label>Vehicle<select name="vehicle_id" required>${options}</select></label>
+        <label>Name<input name="name" required></label>
+        <label>Date<input name="completed_at" type="text" inputmode="numeric" placeholder="YYYY-MM-DD" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" value="${new Date().toISOString().slice(0,10)}" required></label>
+        <label>Description<input name="description"></label>
+        <label>Mileage (km)<input name="mileage" type="number" min="0" step="1"></label>`)}</article>
+      <article><h3>Maintenance history</h3>
+        ${this.maintenanceHistory.length ? `<div class="table-scroll"><table><thead><tr><th>Date</th><th>Name</th><th>Vehicle</th><th>Description</th><th>Mileage</th></tr></thead><tbody>
+          ${this.maintenanceHistory.map((item)=>`<tr><td>${escapeHTML(item.completed_at)}</td><td>${escapeHTML(item.name)}</td><td>${escapeHTML(item.brand)} ${escapeHTML(item.model)}</td><td>${escapeHTML(item.description||"—")}</td><td>${item.mileage==null?"—":`${Number(item.mileage).toLocaleString("en-US")} km`}</td></tr>`).join("")}
+        </tbody></table></div>` : "<p>No completed maintenance recorded yet.</p>"}
+      </article>`;
   }
 
   maintenanceEditForm(item) {
@@ -235,7 +247,7 @@ class VehicleManagerPanel extends HTMLElement {
       label{display:flex;flex-direction:column;gap:6px;font-size:.92rem}input,select{min-width:170px;padding:10px 12px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color)}
       .table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card-background-color)}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--divider-color)}
       .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}.hint{color:var(--secondary-text-color);flex-basis:100%}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
-    </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.2</span><button data-action="refresh">Refresh</button></header>
+    </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.3</span><button data-action="refresh">Refresh</button></header>
       <nav class="tabs">${[["vehicles","Vehicles"],["mileage","Mileage"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
       ${this.error?`<p class="error">${escapeHTML(this.error)}</p>`:""}${this.message?`<p class="notice">${escapeHTML(this.message)}</p>`:""}${views[this.tab]}`;
     this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {
@@ -260,6 +272,7 @@ class VehicleManagerPanel extends HTMLElement {
         data.tag_ids = [...form.querySelectorAll('input[name="tag_ids"]:checked')].map((input)=>Number(input.value));
         if (form.dataset.expenseEdit) data.id = Number(form.dataset.expenseEdit);
       }
+      if (form.dataset.resource === "maintenance_history") data.vehicle_id = Number(data.vehicle_id);
       const saved = await this.save(form.dataset.resource, data);
       if (saved) form.reset();
     }));

@@ -2,6 +2,13 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.3] - 2026-12-03
+
+### Added
+
+- Added a maintenance history that records each completed reminder and supports manual entries with vehicle, name, date, description, and optional mileage.
+- Existing reminders import their latest known completion into the new history during migration.
+
 ## [2026.12.2] - 2026-12-03
 
 ### Added

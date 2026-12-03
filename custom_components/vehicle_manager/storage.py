@@ -8,13 +8,14 @@ from pathlib import Path
 
 from .models import clean_text, validate_efficiency, validate_expense, validate_year
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vehicles(id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, model TEXT NOT NULL, plate TEXT NOT NULL, year INTEGER NOT NULL, fipe_code TEXT, city_efficiency_km_l REAL, highway_efficiency_km_l REAL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vehicle_mileage(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, mileage INTEGER NOT NULL CHECK(mileage >= 0), recorded_at TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS maintenance(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, type TEXT NOT NULL, note TEXT, interval_days INTEGER, interval_mileage INTEGER, last_completed_at TEXT, last_completed_mileage INTEGER, next_due_at TEXT, next_due_mileage INTEGER, percentage REAL, required INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK(interval_days IS NOT NULL OR interval_mileage IS NOT NULL));
+CREATE TABLE IF NOT EXISTS maintenance_history(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, maintenance_id INTEGER REFERENCES maintenance(id) ON DELETE SET NULL, name TEXT NOT NULL, completed_at TEXT NOT NULL, description TEXT, mileage INTEGER, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, expense_date TEXT NOT NULL, amount NUMERIC NOT NULL, description TEXT NOT NULL, reference_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expense_tags(expense_id INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE RESTRICT, PRIMARY KEY(expense_id, tag_id));
@@ -62,6 +63,14 @@ class Repository:
                         "UPDATE maintenance SET next_due_at=?,next_due_mileage=?,percentage=?,required=? WHERE id=?",
                         (next_due_at, next_due_mileage, percentage, int(required), row['id']),
                     )
+                db.execute("""INSERT INTO maintenance_history(
+                    vehicle_id,maintenance_id,name,completed_at,description,mileage,created_at
+                ) SELECT m.vehicle_id,m.id,m.type,substr(m.last_completed_at,1,10),m.note,
+                    m.last_completed_mileage,m.updated_at FROM maintenance m
+                    WHERE m.last_completed_at IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM maintenance_history h WHERE h.maintenance_id=m.id
+                            AND h.completed_at=substr(m.last_completed_at,1,10)
+                    )""")
                 db.execute("INSERT INTO schema_version VALUES (?, ?)", (SCHEMA_VERSION, now()))
 
     def connect(self):
@@ -234,11 +243,40 @@ class Repository:
             row=db.execute("SELECT * FROM maintenance WHERE id=?",(mid,)).fetchone()
             if not row: raise ValueError("Maintenance record not found.")
             mileage=self._latest_mileage_from_db(db,row['vehicle_id']); stamp=now()
+            completed_date=datetime.now().date().isoformat()
+            db.execute(
+                "INSERT INTO maintenance_history(vehicle_id,maintenance_id,name,completed_at,description,mileage,created_at) VALUES(?,?,?,?,?,?,?)",
+                (row['vehicle_id'],mid,row['type'],completed_date,row['note'],mileage['mileage'] if mileage else None,stamp),
+            )
             date_due=(datetime.now().date()).isoformat() if row['interval_days'] else None
             from datetime import timedelta
             if date_due: date_due=(datetime.now().date()+timedelta(days=row['interval_days'])).isoformat()
             km_due=mileage['mileage']+row['interval_mileage'] if mileage and row['interval_mileage'] else None
             db.execute("UPDATE maintenance SET last_completed_at=?,last_completed_mileage=?,next_due_at=?,next_due_mileage=?,percentage=0,required=0,updated_at=? WHERE id=?",(stamp,mileage['mileage'] if mileage else None,date_due,km_due,stamp,mid))
+    def maintenance_history(self):
+        return self.all("SELECT h.*,v.brand,v.model,v.plate FROM maintenance_history h JOIN vehicles v ON v.id=h.vehicle_id ORDER BY h.completed_at DESC,h.id DESC")
+    def save_maintenance_history(self, data):
+        vid=int(data['vehicle_id'])
+        name=clean_text(data.get('name'),'Name')
+        completed_at=date.fromisoformat(data.get('completed_at','')).isoformat()
+        description=clean_text(data.get('description'),'Description',False)
+        mileage=data.get('mileage')
+        if mileage in (None,''):
+            mileage=None
+        else:
+            if isinstance(mileage,bool) or isinstance(mileage,float) and not mileage.is_integer():
+                raise ValueError("Mileage must be a non-negative integer.")
+            try:
+                mileage=int(mileage)
+            except (ValueError,TypeError) as err:
+                raise ValueError("Mileage must be a non-negative integer.") from err
+            if mileage < 0:
+                raise ValueError("Mileage must be a non-negative integer.")
+        stamp=now()
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone():
+                raise ValueError("Vehicle not found.")
+            db.execute("INSERT INTO maintenance_history(vehicle_id,name,completed_at,description,mileage,created_at) VALUES(?,?,?,?,?,?)",(vid,name,completed_at,description,mileage,stamp))
     def tags(self): return self.all("SELECT t.*, (SELECT COUNT(*) FROM expense_tags et WHERE et.tag_id=t.id) usage_count FROM tags t ORDER BY name")
     def save_tag(self, data):
         name=clean_text(data.get('name'),'Tag name'); stamp=now()

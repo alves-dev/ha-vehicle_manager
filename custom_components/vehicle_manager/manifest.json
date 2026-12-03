@@ -14,5 +14,5 @@
   "iot_class": "local_push",
   "issue_tracker": "https://github.com/alves-dev/ha-vehicle_manager/issues",
   "requirements": [],
-  "version": "2026.12.2"
+  "version": "2026.12.3"
 }
