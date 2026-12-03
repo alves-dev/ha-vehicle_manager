@@ -2,6 +2,14 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.1] - 2026-12-03
+
+### Changed
+
+- Added an all-years option to expense history, including when filtering by tag.
+- Replaced expense editing dialogs with an inline card form and aligned tag checkboxes with their labels.
+- Expense date fields now use the explicit `YYYY-MM-DD` format.
+
 ## [2026.12.0] - 2026-12-02
 
 ### Added

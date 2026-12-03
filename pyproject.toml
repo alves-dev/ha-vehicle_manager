@@ -1,6 +1,6 @@
 [project]
 name = "ha-vehicle-manager"
-version = "2026.12.0"
+version = "2026.12.1"
 requires-python = ">=3.12"
 dependencies = ["homeassistant>=2024.1.0"]
 
