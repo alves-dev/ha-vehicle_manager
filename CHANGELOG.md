@@ -2,6 +2,12 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.2] - 2026-12-03
+
+### Added
+
+- Added an `Untagged` filter to expense history, compatible with year filtering.
+
 ## [2026.12.1] - 2026-12-03
 
 ### Changed

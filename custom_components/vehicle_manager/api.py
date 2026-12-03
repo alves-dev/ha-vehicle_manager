@@ -29,7 +29,10 @@ class VehicleManagerAPI(HomeAssistantView):
             except (ValueError, TypeError) as err:
                 return self.json_message(str(err), status_code=400)
         if resource == "expenses":
-            return self.json(await request.app['hass'].async_add_executor_job(repo.expenses, query.get('year'), query.get('page',1), int(query['vehicle_id']) if query.get('vehicle_id') else None, int(query['tag_id']) if query.get('tag_id') else None))
+            tag_filter = query.get('tag_id')
+            if tag_filter and tag_filter != 'untagged':
+                tag_filter = int(tag_filter)
+            return self.json(await request.app['hass'].async_add_executor_job(repo.expenses, query.get('year'), query.get('page',1), int(query['vehicle_id']) if query.get('vehicle_id') else None, tag_filter))
         if resource == "years":
             rows=await request.app['hass'].async_add_executor_job(repo.all,"SELECT DISTINCT substr(expense_date,1,4) year FROM expenses ORDER BY year DESC")
             return self.json({'items':[int(x['year']) for x in rows]})

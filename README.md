@@ -1,6 +1,6 @@
 # Vehicle Manager
 
-![Version](https://img.shields.io/badge/Version-2026.12.1-41BDF5?style=flat-square)
+![Version](https://img.shields.io/badge/Version-2026.12.2-41BDF5?style=flat-square)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-2024.1%2B-41BDF5?logo=homeassistant)
 ![Marketplace](https://img.shields.io/badge/Marketplace-Custom%20Repository-18BC9C?style=flat-square)
 

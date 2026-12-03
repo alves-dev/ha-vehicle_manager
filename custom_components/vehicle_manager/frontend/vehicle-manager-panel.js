@@ -192,7 +192,7 @@ class VehicleManagerPanel extends HTMLElement {
       <label>Reference link<input name="reference_url" type="url"></label>
       <fieldset><legend>Tags</legend>${tagChecks||"<span>Add a tag in the Tags tab.</span>"}</fieldset>`)}</article>
       <article><h3>Expense history</h3><label>Year<select id="year"><option value="" ${!this.year?"selected":""}>All years</option>${this.years.map((y) => `<option value="${y}" ${Number(this.year)===y?"selected":""}>${y}</option>`).join("")}</select></label>
-      <label>Tag<select id="tag-filter"><option value="">All</option>${this.tags.map((t)=>`<option value="${t.id}" ${String(t.id)===String(this.tagFilter)?"selected":""}>${escapeHTML(t.name)}</option>`).join("")}</select></label>
+      <label>Tag<select id="tag-filter"><option value="">All</option><option value="untagged" ${this.tagFilter==="untagged"?"selected":""}>Untagged</option>${this.tags.map((t)=>`<option value="${t.id}" ${String(t.id)===String(this.tagFilter)?"selected":""}>${escapeHTML(t.name)}</option>`).join("")}</select></label>
       ${this.editingExpenseId ? this.expenseEditForm(this.expenses.items.find((x)=>x.id===this.editingExpenseId)) : ""}
       <div class="table-scroll"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Description</th><th>Tags</th><th>Amount</th><th></th></tr></thead><tbody>
       ${this.expenses.items.map((x) => `<tr><td>${escapeHTML(x.expense_date)}</td><td>${escapeHTML(x.brand)} ${escapeHTML(x.model)}</td>
@@ -235,7 +235,7 @@ class VehicleManagerPanel extends HTMLElement {
       label{display:flex;flex-direction:column;gap:6px;font-size:.92rem}input,select{min-width:170px;padding:10px 12px;border:1px solid var(--divider-color);border-radius:8px;background:var(--card-background-color);color:var(--primary-text-color)}
       .table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;background:var(--card-background-color)}th,td{text-align:left;padding:10px;border-bottom:1px solid var(--divider-color)}
       .notice{padding:10px;background:var(--secondary-background-color)}.error{color:#b3261e}.hint{color:var(--secondary-text-color);flex-basis:100%}@media(max-width:600px){:host{padding:12px}table{font-size:12px}th,td{padding:6px}}
-    </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.1</span><button data-action="refresh">Refresh</button></header>
+    </style><header><img class="brand light" src="/vehicle_manager/logo.png" alt="Vehicle Manager"><img class="brand dark" src="/vehicle_manager/dark_logo.png" alt="Vehicle Manager"><h1>Vehicle Manager</h1><span class="version">Integration v2026.12.2</span><button data-action="refresh">Refresh</button></header>
       <nav class="tabs">${[["vehicles","Vehicles"],["mileage","Mileage"],["maintenance","Maintenance"],["expenses","Expenses"],["tags","Tags"]].map(([id,label])=>`<button class="${this.tab===id?"":"secondary"}" data-action="tab" data-tab="${id}">${label}</button>`).join("")}</nav>
       ${this.error?`<p class="error">${escapeHTML(this.error)}</p>`:""}${this.message?`<p class="notice">${escapeHTML(this.message)}</p>`:""}${views[this.tab]}`;
     this.shadowRoot.querySelectorAll("form").forEach((form) => form.addEventListener("submit", async (event) => {

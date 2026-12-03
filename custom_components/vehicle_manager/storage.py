@@ -254,7 +254,8 @@ class Repository:
         where=[]; params=[]
         if year: where.append("substr(e.expense_date,1,4)=?"); params.append(str(year))
         if vehicle_id: where.append("e.vehicle_id=?"); params.append(vehicle_id)
-        if tag_id: where.append("EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id AND x.tag_id=?)"); params.append(tag_id)
+        if tag_id == "untagged": where.append("NOT EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id)")
+        elif tag_id: where.append("EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id AND x.tag_id=?)"); params.append(tag_id)
         clause=' WHERE '+' AND '.join(where) if where else ''; count=self.one("SELECT COUNT(*) total FROM expenses e"+clause,params)['total']
         rows=self.all("SELECT e.*,v.brand,v.model,v.plate FROM expenses e JOIN vehicles v ON v.id=e.vehicle_id"+clause+" ORDER BY e.expense_date DESC,e.id DESC LIMIT 20 OFFSET ?",params+[(max(1,int(page))-1)*20])
         for row in rows: row['tags']=self.all("SELECT t.id,t.name FROM tags t JOIN expense_tags et ON et.tag_id=t.id WHERE et.expense_id=? ORDER BY t.name",(row['id'],))
