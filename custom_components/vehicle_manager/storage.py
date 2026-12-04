@@ -1,26 +1,31 @@
 """SQLite repository. Every mutation is committed atomically."""
 from __future__ import annotations
-import sqlite3
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
-from pathlib import Path
-from .models import clean_text, validate_year, validate_efficiency, validate_expense
 
-SCHEMA_VERSION = 3
+import sqlite3
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+
+from .models import clean_text, validate_efficiency, validate_expense, validate_year
+
+SCHEMA_VERSION = 5
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vehicles(id INTEGER PRIMARY KEY AUTOINCREMENT, brand TEXT NOT NULL, model TEXT NOT NULL, plate TEXT NOT NULL, year INTEGER NOT NULL, fipe_code TEXT, city_efficiency_km_l REAL, highway_efficiency_km_l REAL, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS vehicle_mileage(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, mileage INTEGER NOT NULL CHECK(mileage >= 0), recorded_at TEXT NOT NULL, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS maintenance(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, type TEXT NOT NULL, note TEXT, interval_days INTEGER, interval_mileage INTEGER, last_completed_at TEXT, last_completed_mileage INTEGER, next_due_at TEXT, next_due_mileage INTEGER, percentage REAL, required INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, CHECK(interval_days IS NOT NULL OR interval_mileage IS NOT NULL));
+CREATE TABLE IF NOT EXISTS maintenance_history(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, maintenance_id INTEGER REFERENCES maintenance(id) ON DELETE SET NULL, name TEXT NOT NULL, completed_at TEXT NOT NULL, description TEXT, mileage INTEGER, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS fuel_prices(id INTEGER PRIMARY KEY AUTOINCREMENT, fuel_type TEXT NOT NULL CHECK(fuel_type IN ('gasoline','ethanol')), price NUMERIC NOT NULL CHECK(price > 0), recorded_at TEXT NOT NULL, source TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tags(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL COLLATE NOCASE UNIQUE, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expenses(id INTEGER PRIMARY KEY AUTOINCREMENT, vehicle_id INTEGER NOT NULL REFERENCES vehicles(id) ON DELETE CASCADE, expense_date TEXT NOT NULL, amount NUMERIC NOT NULL, description TEXT NOT NULL, reference_url TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS expense_tags(expense_id INTEGER NOT NULL REFERENCES expenses(id) ON DELETE CASCADE, tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE RESTRICT, PRIMARY KEY(expense_id, tag_id));
 CREATE INDEX IF NOT EXISTS idx_mileage_vehicle_time ON vehicle_mileage(vehicle_id, recorded_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_fuel_prices_type_date ON fuel_prices(fuel_type, recorded_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date DESC, id DESC);
 """
 
-def now(): return datetime.now(timezone.utc).isoformat()
+def now(): return datetime.now(UTC).isoformat()
 
 class Repository:
     def __init__(self, path: Path):
@@ -60,6 +65,14 @@ class Repository:
                         "UPDATE maintenance SET next_due_at=?,next_due_mileage=?,percentage=?,required=? WHERE id=?",
                         (next_due_at, next_due_mileage, percentage, int(required), row['id']),
                     )
+                db.execute("""INSERT INTO maintenance_history(
+                    vehicle_id,maintenance_id,name,completed_at,description,mileage,created_at
+                ) SELECT m.vehicle_id,m.id,m.type,substr(m.last_completed_at,1,10),m.note,
+                    m.last_completed_mileage,m.updated_at FROM maintenance m
+                    WHERE m.last_completed_at IS NOT NULL AND NOT EXISTS (
+                        SELECT 1 FROM maintenance_history h WHERE h.maintenance_id=m.id
+                            AND h.completed_at=substr(m.last_completed_at,1,10)
+                    )""")
                 db.execute("INSERT INTO schema_version VALUES (?, ?)", (SCHEMA_VERSION, now()))
 
     def connect(self):
@@ -72,8 +85,8 @@ class Repository:
     def _recorded_at_key(value):
         recorded = datetime.fromisoformat(value)
         if recorded.tzinfo is None:
-            recorded = recorded.replace(tzinfo=timezone.utc)
-        return recorded.astimezone(timezone.utc)
+            recorded = recorded.replace(tzinfo=UTC)
+        return recorded.astimezone(UTC)
 
     @classmethod
     def _latest_mileage_from_db(cls, db, vehicle_id):
@@ -117,6 +130,44 @@ class Repository:
                 'mileage': row['mileage'], 'recorded_at': row['recorded_at']
             })
         return history
+    def latest_fuel_prices(self):
+        latest = {"gasoline": None, "ethanol": None}
+        rows = self.all("""SELECT p.* FROM fuel_prices p WHERE p.id=(
+            SELECT q.id FROM fuel_prices q WHERE q.fuel_type=p.fuel_type
+            ORDER BY q.recorded_at DESC,q.id DESC LIMIT 1
+        )""")
+        for row in rows:
+            row['price'] = float(row['price'])
+            latest[row['fuel_type']] = row
+        return latest
+    def add_fuel_price(self, data):
+        fuel_type = data.get('fuel_type')
+        if fuel_type not in ('gasoline', 'ethanol'):
+            raise ValueError("Fuel type must be gasoline or ethanol.")
+        try:
+            price = Decimal(str(data.get('price')))
+        except (InvalidOperation, TypeError, ValueError) as err:
+            raise ValueError("Enter a valid fuel price.") from err
+        if not price.is_finite() or price <= 0:
+            raise ValueError("Fuel price must be greater than zero.")
+        try:
+            price = price.quantize(Decimal('0.001'))
+        except InvalidOperation as err:
+            raise ValueError("Enter a valid fuel price.") from err
+        try:
+            recorded_at = date.fromisoformat(str(data.get('recorded_at')))
+        except (TypeError, ValueError) as err:
+            raise ValueError("Enter a valid fuel price date.") from err
+        if recorded_at > date.today():
+            raise ValueError("Fuel price date cannot be in the future.")
+        source = clean_text(data.get('source'), 'Source', False)
+        stamp = now()
+        with self.connect() as db:
+            cursor = db.execute(
+                "INSERT INTO fuel_prices(fuel_type,price,recorded_at,source,created_at) VALUES(?,?,?,?,?)",
+                (fuel_type, str(price), recorded_at.isoformat(), source, stamp),
+            )
+            return cursor.lastrowid
     def add_vehicle(self, data):
         brand=clean_text(data.get('brand'),'Brand'); model=clean_text(data.get('model'),'Model'); plate=clean_text(data.get('plate'),'License plate'); year=validate_year(data.get('year')); fipe=clean_text(data.get('fipe_code'),'FIPE code',False)
         city=validate_efficiency(data.get('city_efficiency_km_l'),'City fuel economy'); highway=validate_efficiency(data.get('highway_efficiency_km_l'),'Highway fuel economy'); stamp=now()
@@ -138,7 +189,7 @@ class Repository:
         try: mileage=int(mileage)
         except (ValueError,TypeError) as err: raise ValueError("Mileage must be a non-negative integer.") from err
         if mileage<0: raise ValueError("Mileage must be a non-negative integer.")
-        recorded=datetime.now(timezone.utc)
+        recorded=datetime.now(UTC)
         requested_time=self._recorded_at_key(recorded.isoformat())
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
@@ -232,11 +283,40 @@ class Repository:
             row=db.execute("SELECT * FROM maintenance WHERE id=?",(mid,)).fetchone()
             if not row: raise ValueError("Maintenance record not found.")
             mileage=self._latest_mileage_from_db(db,row['vehicle_id']); stamp=now()
+            completed_date=datetime.now().date().isoformat()
+            db.execute(
+                "INSERT INTO maintenance_history(vehicle_id,maintenance_id,name,completed_at,description,mileage,created_at) VALUES(?,?,?,?,?,?,?)",
+                (row['vehicle_id'],mid,row['type'],completed_date,row['note'],mileage['mileage'] if mileage else None,stamp),
+            )
             date_due=(datetime.now().date()).isoformat() if row['interval_days'] else None
             from datetime import timedelta
             if date_due: date_due=(datetime.now().date()+timedelta(days=row['interval_days'])).isoformat()
             km_due=mileage['mileage']+row['interval_mileage'] if mileage and row['interval_mileage'] else None
             db.execute("UPDATE maintenance SET last_completed_at=?,last_completed_mileage=?,next_due_at=?,next_due_mileage=?,percentage=0,required=0,updated_at=? WHERE id=?",(stamp,mileage['mileage'] if mileage else None,date_due,km_due,stamp,mid))
+    def maintenance_history(self):
+        return self.all("SELECT h.*,v.brand,v.model,v.plate FROM maintenance_history h JOIN vehicles v ON v.id=h.vehicle_id ORDER BY h.completed_at DESC,h.id DESC")
+    def save_maintenance_history(self, data):
+        vid=int(data['vehicle_id'])
+        name=clean_text(data.get('name'),'Name')
+        completed_at=date.fromisoformat(data.get('completed_at','')).isoformat()
+        description=clean_text(data.get('description'),'Description',False)
+        mileage=data.get('mileage')
+        if mileage in (None,''):
+            mileage=None
+        else:
+            if isinstance(mileage,bool) or isinstance(mileage,float) and not mileage.is_integer():
+                raise ValueError("Mileage must be a non-negative integer.")
+            try:
+                mileage=int(mileage)
+            except (ValueError,TypeError) as err:
+                raise ValueError("Mileage must be a non-negative integer.") from err
+            if mileage < 0:
+                raise ValueError("Mileage must be a non-negative integer.")
+        stamp=now()
+        with self.connect() as db:
+            if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone():
+                raise ValueError("Vehicle not found.")
+            db.execute("INSERT INTO maintenance_history(vehicle_id,name,completed_at,description,mileage,created_at) VALUES(?,?,?,?,?,?)",(vid,name,completed_at,description,mileage,stamp))
     def tags(self): return self.all("SELECT t.*, (SELECT COUNT(*) FROM expense_tags et WHERE et.tag_id=t.id) usage_count FROM tags t ORDER BY name")
     def save_tag(self, data):
         name=clean_text(data.get('name'),'Tag name'); stamp=now()
@@ -252,18 +332,19 @@ class Repository:
         where=[]; params=[]
         if year: where.append("substr(e.expense_date,1,4)=?"); params.append(str(year))
         if vehicle_id: where.append("e.vehicle_id=?"); params.append(vehicle_id)
-        if tag_id: where.append("EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id AND x.tag_id=?)"); params.append(tag_id)
+        if tag_id == "untagged": where.append("NOT EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id)")
+        elif tag_id: where.append("EXISTS(SELECT 1 FROM expense_tags x WHERE x.expense_id=e.id AND x.tag_id=?)"); params.append(tag_id)
         clause=' WHERE '+' AND '.join(where) if where else ''; count=self.one("SELECT COUNT(*) total FROM expenses e"+clause,params)['total']
         rows=self.all("SELECT e.*,v.brand,v.model,v.plate FROM expenses e JOIN vehicles v ON v.id=e.vehicle_id"+clause+" ORDER BY e.expense_date DESC,e.id DESC LIMIT 20 OFFSET ?",params+[(max(1,int(page))-1)*20])
         for row in rows: row['tags']=self.all("SELECT t.id,t.name FROM tags t JOIN expense_tags et ON et.tag_id=t.id WHERE et.expense_id=? ORDER BY t.name",(row['id'],))
         return {'items':rows,'total':count,'page':max(1,int(page)),'pages':(count+19)//20}
     def expense_summary_by_vehicle(self):
         """Return distinct expense totals and full per-tag totals per vehicle."""
-        from decimal import Decimal, ROUND_HALF_UP
+        from decimal import ROUND_HALF_UP
         summaries = {}
         for row in self.all("SELECT vehicle_id,amount FROM expenses"):
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['total'] += Decimal(str(row['amount']))
         for row in self.all("""SELECT e.vehicle_id,t.name,SUM(CAST(e.amount AS REAL)) total
@@ -271,7 +352,7 @@ class Repository:
             JOIN tags t ON t.id=et.tag_id GROUP BY e.vehicle_id,t.id,t.name
             ORDER BY e.vehicle_id,total DESC,t.name"""):
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['categories'].append({'tag': row['name'], 'total': Decimal(str(row['total']))})
         untagged = self.all("""SELECT e.vehicle_id,SUM(CAST(e.amount AS REAL)) total FROM expenses e
@@ -279,11 +360,11 @@ class Repository:
             GROUP BY e.vehicle_id""")
         for row in untagged:
             item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal('0'), 'untagged_total': Decimal('0'), 'categories': []
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
             })
             item['untagged_total'] = Decimal(str(row['total']))
         for item in summaries.values():
-            denominator = sum((row['total'] for row in item['categories']), Decimal('0'))
+            denominator = sum((row['total'] for row in item['categories']), Decimal(0))
             item['tagged_total'] = float(denominator.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['total'] = float(item['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['untagged_total'] = float(item['untagged_total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
@@ -295,13 +376,16 @@ class Repository:
         vid=int(data['vehicle_id']); value,day,desc,url=validate_expense(data.get('amount'),data.get('expense_date'),data.get('description'),data.get('reference_url')); tags=list(dict.fromkeys(int(x) for x in data.get('tag_ids',[]))); stamp=now()
         with self.connect() as db:
             if not db.execute("SELECT 1 FROM vehicles WHERE id=?",(vid,)).fetchone(): raise ValueError("Vehicle not found.")
-            if not tags: pass
             existing=db.execute("SELECT id FROM expenses WHERE id=?",(data.get('id'),)).fetchone() if data.get('id') else None
             if data.get('id') and not existing: raise ValueError("Expense not found.")
             for tid in tags:
                 if not db.execute("SELECT 1 FROM tags WHERE id=?",(tid,)).fetchone(): raise ValueError("Tag not found.")
-                conflict=db.execute("SELECT e.id FROM expenses e JOIN expense_tags et ON et.expense_id=e.id WHERE e.vehicle_id=? AND e.expense_date=? AND et.tag_id=? AND e.id!=COALESCE(?,0)",(vid,day,tid,data.get('id'))).fetchone()
-                if conflict: raise ValueError(f"An expense already exists for this vehicle, date, and tag (tag {tid}).")
+            conflict=db.execute(
+                "SELECT id FROM expenses WHERE vehicle_id=? AND expense_date=? AND amount=? AND id!=COALESCE(?,0)",
+                (vid,day,str(value),data.get('id')),
+            ).fetchone()
+            if conflict:
+                raise ValueError("An expense with the same vehicle, date, and amount already exists.")
             if data.get('id'):
                 eid=int(data['id']); db.execute("UPDATE expenses SET vehicle_id=?,expense_date=?,amount=?,description=?,reference_url=?,updated_at=? WHERE id=?",(vid,day,str(value),desc,url,stamp,eid)); db.execute("DELETE FROM expense_tags WHERE expense_id=?",(eid,))
             else:

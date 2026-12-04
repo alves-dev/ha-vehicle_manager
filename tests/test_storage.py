@@ -1,10 +1,10 @@
-from datetime import date, timedelta
 import importlib.util
-from pathlib import Path
 import sys
 import tempfile
 import types
 import unittest
+from datetime import date, timedelta
+from pathlib import Path
 
 INTEGRATION_DIR = Path(__file__).parents[1] / "custom_components/vehicle_manager"
 PACKAGE_NAME = "vehicle_manager_storage_test"
@@ -100,7 +100,7 @@ class MaintenanceStorageTests(unittest.TestCase):
                 ) VALUES(?,?,?,?,?,?)""",
                 (self.vehicle_id, "Legacy service", 10, 1000, created_at, created_at),
             ).lastrowid
-            db.execute("DELETE FROM schema_version WHERE version=3")
+            db.execute("DELETE FROM schema_version WHERE version>=3")
 
         Repository(Path(self.repo.path))
         migrated = next(item for item in self.repo.maintenance() if item["id"] == maintenance_id)

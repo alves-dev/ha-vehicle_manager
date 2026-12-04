@@ -1,9 +1,12 @@
 """Authenticated HTTP API used by the custom panel."""
 from __future__ import annotations
-from homeassistant.components.http import HomeAssistantView
+
 import sqlite3
-from homeassistant.exceptions import HomeAssistantError
+
+from homeassistant.components.http import HomeAssistantView
+
 from .registry import async_cleanup_orphan_registry_entries
+
 
 class VehicleManagerAPI(HomeAssistantView):
     url = "/api/vehicle_manager/{resource}"
@@ -15,6 +18,7 @@ class VehicleManagerAPI(HomeAssistantView):
         query=request.query
         if resource == "vehicles": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.vehicles)})
         if resource == "maintenance": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.maintenance)})
+        if resource == "maintenance_history": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.maintenance_history)})
         if resource == "tags": return self.json({'items': await request.app['hass'].async_add_executor_job(repo.tags)})
         if resource == "mileage":
             try:
@@ -26,7 +30,10 @@ class VehicleManagerAPI(HomeAssistantView):
             except (ValueError, TypeError) as err:
                 return self.json_message(str(err), status_code=400)
         if resource == "expenses":
-            return self.json(await request.app['hass'].async_add_executor_job(repo.expenses, query.get('year'), query.get('page',1), int(query['vehicle_id']) if query.get('vehicle_id') else None, int(query['tag_id']) if query.get('tag_id') else None))
+            tag_filter = query.get('tag_id')
+            if tag_filter and tag_filter != 'untagged':
+                tag_filter = int(tag_filter)
+            return self.json(await request.app['hass'].async_add_executor_job(repo.expenses, query.get('year'), query.get('page',1), int(query['vehicle_id']) if query.get('vehicle_id') else None, tag_filter))
         if resource == "years":
             rows=await request.app['hass'].async_add_executor_job(repo.all,"SELECT DISTINCT substr(expense_date,1,4) year FROM expenses ORDER BY year DESC")
             return self.json({'items':[int(x['year']) for x in rows]})
@@ -52,6 +59,8 @@ class VehicleManagerAPI(HomeAssistantView):
             elif resource=='maintenance':
                 if operation=='complete': await hass.async_add_executor_job(repo.complete_maintenance,vid)
                 else: await hass.async_add_executor_job(repo.save_maintenance,data)
+            elif resource=='maintenance_history':
+                await hass.async_add_executor_job(repo.save_maintenance_history,data)
             elif resource=='tags':
                 if operation=='delete': await hass.async_add_executor_job(repo.delete_tag,vid)
                 else: await hass.async_add_executor_job(repo.save_tag,data)

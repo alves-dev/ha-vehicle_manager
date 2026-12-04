@@ -1,8 +1,10 @@
 """Domain calculations and validation helpers."""
 from __future__ import annotations
+
 import calendar
-from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import pairwise
 from urllib.parse import urlparse
 
 
@@ -54,10 +56,10 @@ def _subtract_months(value, months):
 
 def mileage_average(readings, months, multiplier, as_of=None):
     """Estimate distance rate from odometer readings in a rolling calendar window."""
-    as_of = as_of or datetime.now(timezone.utc)
+    as_of = as_of or datetime.now(UTC)
     if as_of.tzinfo is None:
-        as_of = as_of.replace(tzinfo=timezone.utc)
-    as_of = as_of.astimezone(timezone.utc)
+        as_of = as_of.replace(tzinfo=UTC)
+    as_of = as_of.astimezone(UTC)
     window_start = _subtract_months(as_of, months)
     result = {
         "value": None,
@@ -77,8 +79,8 @@ def mileage_average(readings, months, multiplier, as_of=None):
         except (KeyError, TypeError, ValueError):
             continue
         if recorded.tzinfo is None:
-            recorded = recorded.replace(tzinfo=timezone.utc)
-        recorded = recorded.astimezone(timezone.utc)
+            recorded = recorded.replace(tzinfo=UTC)
+        recorded = recorded.astimezone(UTC)
         if recorded <= as_of:
             points.append((recorded, int(item["mileage"])))
     points.sort(key=lambda point: point[0])
@@ -92,7 +94,7 @@ def mileage_average(readings, months, multiplier, as_of=None):
     after = next((point for point in points if point[0] >= window_start), None)
     end_time, end_mileage = points[-1]
     window_points = ([before] if before else []) + [point for point in points if point[0] > window_start]
-    if any(later[1] < earlier[1] for earlier, later in zip(window_points, window_points[1:])):
+    if any(later[1] < earlier[1] for earlier, later in pairwise(window_points)):
         if window_points:
             result["data_start_date"] = window_points[0][0].date().isoformat()
             result["data_end_date"] = window_points[-1][0].date().isoformat()
@@ -142,10 +144,10 @@ def mileage_averages(readings, as_of=None):
 
 def annual_mileage(readings, as_of=None):
     """Estimate distance driven in each calendar year from odometer readings."""
-    as_of = as_of or datetime.now(timezone.utc)
+    as_of = as_of or datetime.now(UTC)
     if as_of.tzinfo is None:
-        as_of = as_of.replace(tzinfo=timezone.utc)
-    as_of = as_of.astimezone(timezone.utc)
+        as_of = as_of.replace(tzinfo=UTC)
+    as_of = as_of.astimezone(UTC)
     points = []
     for item in readings:
         try:
@@ -154,12 +156,12 @@ def annual_mileage(readings, as_of=None):
         except (KeyError, TypeError, ValueError):
             continue
         if recorded.tzinfo is None:
-            recorded = recorded.replace(tzinfo=timezone.utc)
-        recorded = recorded.astimezone(timezone.utc)
+            recorded = recorded.replace(tzinfo=UTC)
+        recorded = recorded.astimezone(UTC)
         if recorded <= as_of:
             points.append((recorded, mileage))
     points.sort(key=lambda point: point[0])
-    if len(points) < 2 or any(b[1] < a[1] for a, b in zip(points, points[1:])):
+    if len(points) < 2 or any(b[1] < a[1] for a, b in pairwise(points)):
         return []
 
     first_time, last_time = points[0][0], points[-1][0]
@@ -176,8 +178,8 @@ def annual_mileage(readings, as_of=None):
 
     result = []
     for year in range(first_time.year, as_of.year + 1):
-        year_start = datetime(year, 1, 1, tzinfo=timezone.utc)
-        year_end = min(datetime(year + 1, 1, 1, tzinfo=timezone.utc), as_of)
+        year_start = datetime(year, 1, 1, tzinfo=UTC)
+        year_end = min(datetime(year + 1, 1, 1, tzinfo=UTC), as_of)
         covered_start = max(year_start, first_time)
         covered_end = min(year_end, last_time)
         if covered_end <= covered_start:
@@ -197,7 +199,7 @@ def annual_mileage(readings, as_of=None):
 
 def parse_datetime(value):
     if isinstance(value, datetime): return value
-    if not isinstance(value, str): raise ValueError("Enter a valid date and time in ISO 8601 format.")
+    if not isinstance(value, str): raise TypeError("Enter a valid date and time in ISO 8601 format.")
     try: return datetime.fromisoformat(value)
     except ValueError as err: raise ValueError("Enter a valid date and time in ISO 8601 format.") from err
 

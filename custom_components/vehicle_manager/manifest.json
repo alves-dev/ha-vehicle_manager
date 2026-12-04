@@ -1,16 +1,21 @@
 {
   "domain": "vehicle_manager",
   "name": "Vehicle Manager",
+  "categories": [
+    "vehicles_transport.cars_evs"
+  ],
   "codeowners": [
     "@alves-dev"
   ],
   "config_flow": true,
+  "dependencies": [
+    "http",
+    "panel_custom"
+  ],
   "documentation": "https://github.com/alves-dev/ha-vehicle_manager",
   "integration_type": "hub",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/alves-dev/ha-vehicle_manager/issues",
   "requirements": [],
-  "version": "2026.12.0",
-  "dependencies": [
-    "panel_custom"
-  ]
+  "version": "2026.12.4"
 }

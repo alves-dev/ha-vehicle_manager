@@ -1,1 +1,1 @@
-{"config":{"step":{"user":{"title":"Vehicle Manager","description":"Instala o gerenciador local de veículos."}},"abort":{"single_instance_allowed":{"title":"Instância única","description":"A integração permite apenas uma configuração."}}}}
+{"config":{"step":{"user":{"title":"Vehicle Manager","description":"Instala o gerenciador local de veículos."}},"abort":{"single_instance_allowed":"A integração permite apenas uma configuração."}}}
