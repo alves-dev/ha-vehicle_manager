@@ -3,7 +3,7 @@ from pathlib import Path
 
 DOMAIN = "vehicle_manager"
 INTEGRATION_NAME = "Vehicle Manager"
-INTEGRATION_VERSION = "2026.12.5"
+INTEGRATION_VERSION = "2026.12.6"
 PLATFORMS = ["sensor", "binary_sensor"]
 PANEL_URL = "vehicle-manager"
 PANEL_TITLE = "Vehicle Manager"

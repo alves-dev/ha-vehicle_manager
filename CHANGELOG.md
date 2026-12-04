@@ -2,6 +2,12 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.6] - 2026-12-04
+
+### Added
+
+- Added a daily vehicle cost sensor that combines recorded expenses over the last 12 months with estimated daily gasoline cost.
+
 ## [2026.12.5] - 2026-12-04
 
 ### Added

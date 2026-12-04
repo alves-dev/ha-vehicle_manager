@@ -20,6 +20,7 @@ METRICS = {
     "annual_mileage": ("Annual Mileage", "km", "mdi:chart-bar"),
     "expenses_by_tag": ("Expenses", "BRL", "mdi:chart-donut-variant"),
     "estimated_daily_fuel_cost": ("Estimated Daily Fuel Cost", "BRL/day", "mdi:cash-clock"),
+    "daily_vehicle_cost": ("Daily Vehicle Cost", "BRL/day", "mdi:cash-sync"),
     "cost_per_km_12m": ("Cost per Kilometer", "BRL/km", "mdi:cash-multiple"),
 }
 
@@ -66,7 +67,7 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
         if metric == "expenses_by_tag":
             self._attr_device_class = SensorDeviceClass.MONETARY
             self._attr_state_class = SensorStateClass.TOTAL
-        elif metric in ("estimated_daily_fuel_cost", "cost_per_km_12m"):
+        elif metric in ("estimated_daily_fuel_cost", "daily_vehicle_cost", "cost_per_km_12m"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
         elif metric not in ("mileage", "city_efficiency_km_l", "highway_efficiency_km_l"):
             self._attr_state_class = SensorStateClass.MEASUREMENT
@@ -107,6 +108,17 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
             if daily.get("value") is None or not efficiency or not gasoline:
                 return None
             return round(daily["value"] / efficiency * gasoline["price"], 2)
+        if self.metric == "daily_vehicle_cost":
+            daily = vehicle.get("mileage_averages", {}).get("daily", {})
+            efficiency = vehicle.get("city_efficiency_km_l")
+            gasoline = self.coordinator.data.get("fuel_prices", {}).get("gasoline")
+            expense = vehicle.get("expense_12m", {})
+            days = expense.get("days", 0)
+            if daily.get("value") is None or not efficiency or not gasoline or days <= 0:
+                return None
+            recorded_expense_per_day = expense.get("total", 0) / days
+            estimated_gasoline_per_day = daily["value"] / efficiency * gasoline["price"]
+            return round(recorded_expense_per_day + estimated_gasoline_per_day, 2)
         if self.metric == "cost_per_km_12m":
             monthly = vehicle.get("mileage_averages", {}).get("monthly", {})
             days = monthly.get("days_covered", 0)
@@ -173,6 +185,31 @@ class VehicleMetricSensor(CoordinatorEntity, SensorEntity):
                 "gasoline_price_brl_per_liter": gasoline.get("price") if gasoline else None,
                 "gasoline_price_recorded_at": gasoline.get("recorded_at") if gasoline else None,
                 "status": "available" if daily.get("value") is not None and vehicle.get("city_efficiency_km_l") and gasoline else "Missing daily mileage, city fuel economy, or gasoline price",
+            }
+        if self.metric == "daily_vehicle_cost":
+            daily = vehicle.get("mileage_averages", {}).get("daily", {})
+            gasoline = self.coordinator.data.get("fuel_prices", {}).get("gasoline")
+            expense = vehicle.get("expense_12m", {})
+            efficiency = vehicle.get("city_efficiency_km_l")
+            days = expense.get("days", 0)
+            gasoline_cost = (
+                daily["value"] / efficiency * gasoline["price"]
+                if daily.get("value") is not None and efficiency and gasoline else None
+            )
+            return {
+                "calculation": "recorded expenses in the last 12 months / days in period + estimated daily gasoline cost",
+                "explanation": "Daily vehicle cost combines the average daily cost of recorded expenses over the last 12 months with estimated gasoline cost. Gasoline is added separately because fuel purchases are not recorded as expenses.",
+                "recorded_expenses_brl": expense.get("total", 0),
+                "expense_period_days": days,
+                "recorded_expenses_per_day_brl": round(expense.get("total", 0) / days, 2) if days > 0 else None,
+                "estimated_gasoline_cost_per_day_brl": round(gasoline_cost, 2) if gasoline_cost is not None else None,
+                "average_km_per_day": daily.get("value"),
+                "city_efficiency_km_l": efficiency,
+                "gasoline_price_brl_per_liter": gasoline.get("price") if gasoline else None,
+                "gasoline_price_recorded_at": gasoline.get("recorded_at") if gasoline else None,
+                "period_start_date": expense.get("start_date"),
+                "period_end_date": expense.get("end_date"),
+                "status": "available" if gasoline_cost is not None and days > 0 else "Missing daily mileage, city fuel economy, gasoline price, or expense period",
             }
         if self.metric == "cost_per_km_12m":
             monthly = vehicle.get("mileage_averages", {}).get("monthly", {})

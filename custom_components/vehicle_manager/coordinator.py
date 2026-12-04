@@ -1,6 +1,6 @@
 """Loads the domain state for entities and panel refreshes."""
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
@@ -26,6 +26,7 @@ async def async_setup_coordinator(hass, repo):
                 'total': expense_totals_12m.get(vehicle['id'], 0),
                 'start_date': expense_start,
                 'end_date': analysis_time.date().isoformat(),
+                'days': (analysis_time.date() - date.fromisoformat(expense_start)).days + 1,
             }
             vehicle['expense_summary']=expense_summaries.get(vehicle['id'], {
                 'total': 0, 'tagged_total': 0, 'untagged_total': 0, 'categories': []
