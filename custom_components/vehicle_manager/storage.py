@@ -339,39 +339,80 @@ class Repository:
         for row in rows: row['tags']=self.all("SELECT t.id,t.name FROM tags t JOIN expense_tags et ON et.tag_id=t.id WHERE et.expense_id=? ORDER BY t.name",(row['id'],))
         return {'items':rows,'total':count,'page':max(1,int(page)),'pages':(count+19)//20}
     def expense_summary_by_vehicle(self):
-        """Return distinct expense totals and full per-tag totals per vehicle."""
+        """Return distinct totals and yearly/category breakdowns per vehicle."""
         from decimal import ROUND_HALF_UP
         summaries = {}
-        for row in self.all("SELECT vehicle_id,amount FROM expenses"):
-            item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
+        def summary(vehicle_id):
+            return summaries.setdefault(vehicle_id, {
+                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': [],
+                'expenses_by_year': {}, 'categories_by_year': {},
+                'untagged_by_year': {},
             })
-            item['total'] += Decimal(str(row['amount']))
-        for row in self.all("""SELECT e.vehicle_id,t.name,SUM(CAST(e.amount AS REAL)) total
+
+        for row in self.all("SELECT vehicle_id,expense_date,amount FROM expenses"):
+            year = int(row['expense_date'][:4])
+            item = summary(row['vehicle_id'])
+            amount = Decimal(str(row['amount']))
+            item['total'] += amount
+            item['expenses_by_year'][year] = item['expenses_by_year'].get(year, Decimal(0)) + amount
+        for row in self.all("""SELECT e.vehicle_id,e.expense_date,t.name,e.amount
             FROM expenses e JOIN expense_tags et ON et.expense_id=e.id
-            JOIN tags t ON t.id=et.tag_id GROUP BY e.vehicle_id,t.id,t.name
-            ORDER BY e.vehicle_id,total DESC,t.name"""):
-            item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
-            })
-            item['categories'].append({'tag': row['name'], 'total': Decimal(str(row['total']))})
-        untagged = self.all("""SELECT e.vehicle_id,SUM(CAST(e.amount AS REAL)) total FROM expenses e
+            JOIN tags t ON t.id=et.tag_id ORDER BY e.vehicle_id,t.name,e.expense_date"""):
+            item = summary(row['vehicle_id'])
+            amount = Decimal(str(row['amount']))
+            year = int(row['expense_date'][:4])
+            category = next((c for c in item['categories'] if c['tag'] == row['name']), None)
+            if category is None:
+                category = {'tag': row['name'], 'total': Decimal(0)}
+                item['categories'].append(category)
+            category['total'] += amount
+            yearly = item['categories_by_year'].setdefault(row['name'], {})
+            yearly[year] = yearly.get(year, Decimal(0)) + amount
+        untagged = self.all("""SELECT e.vehicle_id,substr(e.expense_date,1,4) year,e.amount FROM expenses e
             WHERE NOT EXISTS (SELECT 1 FROM expense_tags et WHERE et.expense_id=e.id)
-            GROUP BY e.vehicle_id""")
+            ORDER BY e.vehicle_id,e.expense_date""")
         for row in untagged:
-            item = summaries.setdefault(row['vehicle_id'], {
-                'total': Decimal(0), 'untagged_total': Decimal(0), 'categories': []
-            })
-            item['untagged_total'] = Decimal(str(row['total']))
+            item = summary(row['vehicle_id'])
+            amount = Decimal(str(row['amount']))
+            year = int(row['year'])
+            item['untagged_total'] += amount
+            item['untagged_by_year'][year] = item['untagged_by_year'].get(year, Decimal(0)) + amount
         for item in summaries.values():
+            item['categories'].sort(key=lambda row: (-row['total'], row['tag']))
             denominator = sum((row['total'] for row in item['categories']), Decimal(0))
             item['tagged_total'] = float(denominator.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['total'] = float(item['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
             item['untagged_total'] = float(item['untagged_total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            item['years'] = sorted(item['expenses_by_year'])
+            item['expenses_by_year'] = [
+                {'year': year, 'total': float(total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))}
+                for year, total in sorted(item['expenses_by_year'].items())
+            ]
+            item['untagged_by_year'] = [
+                {'year': year, 'total': float(total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))}
+                for year, total in sorted(item['untagged_by_year'].items())
+            ]
             for row in item['categories']:
                 row['percentage'] = float((row['total'] / denominator * 100).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)) if denominator else 0
                 row['total'] = float(row['total'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+            item['categories_by_year'] = [
+                {
+                    'tag': tag,
+                    'total': float(sum(years.values(), Decimal(0)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+                    'by_year': {
+                        str(year): float(total.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP))
+                        for year, total in sorted(years.items())
+                    },
+                }
+                for tag, years in sorted(item['categories_by_year'].items())
+            ]
         return summaries
+    def expense_totals_since_by_vehicle(self, start_date):
+        """Return distinct expense totals per vehicle from an inclusive date."""
+        totals = {}
+        for row in self.all("SELECT vehicle_id,amount FROM expenses WHERE expense_date>=?", (start_date,)):
+            totals[row['vehicle_id']] = totals.get(row['vehicle_id'], Decimal(0)) + Decimal(str(row['amount']))
+        return {vehicle_id: float(total.quantize(Decimal('0.01'))) for vehicle_id, total in totals.items()}
     def save_expense(self,data):
         vid=int(data['vehicle_id']); value,day,desc,url=validate_expense(data.get('amount'),data.get('expense_date'),data.get('description'),data.get('reference_url')); tags=list(dict.fromkeys(int(x) for x in data.get('tag_ids',[]))); stamp=now()
         with self.connect() as db:

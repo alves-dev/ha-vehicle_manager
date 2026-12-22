@@ -2,6 +2,23 @@
 
 All user-relevant changes are documented in this file.
 
+## [2026.12.6] - 2026-12-04
+
+### Added
+
+- Added a daily vehicle cost sensor that combines recorded expenses over the last 12 months with estimated daily gasoline cost.
+
+## [2026.12.5] - 2026-12-04
+
+### Added
+
+- Added estimated daily gasoline cost and 12-month cost-per-kilometer sensors, with calculation details and data coverage in their attributes.
+- Expanded the vehicle expenses sensor with yearly totals and category-by-year data for dashboard visualizations.
+
+### Changed
+
+- Renamed the expense sensor to `Expenses` while preserving its entity identity.
+
 ## [2026.12.4] - 2026-12-03
 
 ### Added
